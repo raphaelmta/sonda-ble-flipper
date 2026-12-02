@@ -1,0 +1,50 @@
+# Checkout do firmware, SDKs e artefatos de build (vários GB, baixados por firmware/build.sh)
+firmware/vendor/
+dist/
+build/
+*.fap
+*.dfu
+*.elf
+*.bin
+*.tgz
+
+# Relatórios do Flipper, políticas locais e evidências de aparelhos próprios
+local/
+engagements/
+relatorios/
+report-*.jsonl
+*.jsonl
+policy*.json
+*.pcap
+*.pcapng
+*.btsnoop
+*.log
+
+# Credenciais e segredos
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*
+secrets*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editores, sistema e assistentes
+.vscode/
+.idea/
+.clangd
+compile_commands.json
+*.swp
+*~
+.DS_Store
+.claude/
+.superpowers/
