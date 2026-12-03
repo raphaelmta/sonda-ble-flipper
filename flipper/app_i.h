@@ -22,6 +22,7 @@ typedef struct {
     uint8_t selected_addr[6];
     bool has_selection;
     uint8_t selected_addr_type;
+    uint8_t selected_sid;
     bool save_requested;
     uint32_t session_id;
     uint32_t start_tick;

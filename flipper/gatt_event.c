@@ -3,6 +3,7 @@
 #include <string.h>
 
 #define HCI_EVT_DISCONN_COMPLETE 0x05
+#define HCI_EVT_ENCRYPTION_CHANGE 0x08
 #define HCI_EVT_LE_META          0x3E
 #define HCI_EVT_VENDOR           0xFF
 
@@ -22,6 +23,9 @@
 #define ACI_NOTIFICATION           0x0C0F
 #define ACI_PROC_COMPLETE           0x0C10
 #define ACI_ERROR_RESP              0x0C11
+#define ACI_PAIRING_COMPLETE        0x0401
+#define ACI_PASS_KEY_REQ            0x0402
+#define ACI_NUMERIC_COMPARISON      0x0409
 #define ATT_ERR_INVALID_OFFSET      0x07
 #define ATT_ERR_ATTR_NOT_FOUND      0x0A
 #define FIND_INFO_FORMAT_UUID16     0x01
@@ -134,6 +138,7 @@ static void ble_gatt_set_value(BleGattInfo* info, const uint8_t* value, uint8_t 
     memcpy(info->value, value, info->value_len);
     info->value_updates++;
     info->read_ok = true;
+    info->read_encrypted = info->pair_encrypted;
     // a read that fills the chunk may have stopped at the mtu, read long gets the rest
     info->truncated = len >= BLE_GATT_READ_CHUNK;
 }
@@ -146,6 +151,7 @@ static void ble_gatt_append_value(BleGattInfo* info, const uint8_t* value, uint8
     info->value_len += n;
     info->value_updates++;
     info->read_ok = true;
+    info->read_encrypted = info->read_encrypted && info->pair_encrypted;
     info->value_overflow = n < len || info->value_len == BLE_GATT_VALUE_LEN;
     info->truncated = len >= BLE_GATT_READ_CHUNK || info->value_overflow;
 }
@@ -190,6 +196,7 @@ static void ble_gatt_on_stream(BleGatt* gatt, const uint8_t* d, uint8_t len, boo
     e->original_len = d[4];
     e->len = MIN(n, BLE_GATT_STREAM_VALUE);
     e->indication = indication;
+    e->encrypted = info->pair_encrypted;
     memcpy(e->value, &d[5], e->len);
     info->stream_head = (info->stream_head + 1) % BLE_GATT_STREAM_MAX;
     if(info->stream_count < BLE_GATT_STREAM_MAX) info->stream_count++;
@@ -206,6 +213,29 @@ static BleEventAckStatus ble_gatt_on_vendor(BleGatt* gatt, const uint8_t* d, uin
 
     BleGattInfo* info = &gatt->info;
     switch(ecode) {
+    case ACI_PASS_KEY_REQ:
+        if(info->pair_state == 1) {
+            gatt->passkey_pending = true;
+            info->pair_enter = info->pair_mode == BlePairEnterPasskey;
+        }
+        break;
+    case ACI_NUMERIC_COMPARISON:
+        if(info->pair_state == 1 && len >= 6) {
+            info->pair_numeric = (uint32_t)d[2] | ((uint32_t)d[3] << 8) |
+                                 ((uint32_t)d[4] << 16) | ((uint32_t)d[5] << 24);
+            info->pair_confirm = true;
+        }
+        break;
+    case ACI_PAIRING_COMPLETE:
+        if(info->pair_state == 1 && len >= 4) {
+            info->pair_state = d[2] ? 3 : 2;
+            info->pair_reason = d[2] ? d[3] : 0;
+            info->pair_confirm = false;
+            info->pair_enter = false;
+            info->pair_show = false;
+            gatt->passkey_pending = false;
+        }
+        break;
     case ACI_INDICATION:
         // Confirm on the app thread, outside the radio event callback.
         gatt->confirm_pending = true;
@@ -332,6 +362,20 @@ BleEventAckStatus ble_gatt_event_handler(void* event, void* context) {
             gatt->info.notifying = false;
             gatt->info.notify_mode = 0;
             gatt->info.notify_pending = false;
+            gatt->info.pair_confirm = false;
+            gatt->info.pair_enter = false;
+            gatt->info.pair_encrypted = false;
+            if(gatt->info.pair_state == 1) {
+                gatt->info.pair_state = 3;
+                gatt->info.pair_reason = d[3];
+            }
+            gatt->passkey_pending = false;
+            status = BleEventAckFlowEnable;
+        }
+    } else if(pckt[1] == HCI_EVT_ENCRYPTION_CHANGE) {
+        if(len >= 4 && gatt->conn_handle != BLE_GATT_NO_HANDLE &&
+           u16(&d[1]) == gatt->conn_handle) {
+            gatt->info.pair_encrypted = d[0] == 0 && d[3] != 0;
             status = BleEventAckFlowEnable;
         }
     } else if(pckt[1] == HCI_EVT_LE_META && len >= 1) {

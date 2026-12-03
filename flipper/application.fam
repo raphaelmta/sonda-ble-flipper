@@ -6,8 +6,8 @@ App(
     requires=["gui", "storage"],
     stack_size=6 * 1024,
     fap_category="Bluetooth",
-    sources=["adv.c", "assessment.c", "ble_scanner.c", "gatt.c", "gatt_event.c", "gatt_proc.c", "input.c", "report.c", "scan.c", "scan_core.c", "scan_queue.c", "target_profile.c", "uuid.c", "vendor.c", "view.c", "view_gatt.c", "view_info.c"],
+    sources=["adv.c", "assessment.c", "ble_scanner.c", "gatt.c", "gatt_event.c", "gatt_pairing.c", "gatt_proc.c", "input.c", "marauder_import.c", "marauder_wire.c", "report.c", "scan.c", "scan_core.c", "scan_queue.c", "target_profile.c", "uuid.c", "vendor.c", "view.c", "view_gatt.c", "view_info.c"],
     fap_icon="icon.png",
-    fap_version="0.3",
+    fap_version="0.5",
     fap_description="BLE inventory and selected GATT operations for owned devices.",
 )

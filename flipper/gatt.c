@@ -104,6 +104,7 @@ void ble_gatt_free(BleGatt* gatt) {
     // handler must see the link go down, else gap.c takes the event for the phone link
     ble_gatt_disconnect(gatt);
     ble_gatt_wait_down(gatt);
+    if(gatt->pair_configured) furi_hal_bt_pairing_restore();
     ble_event_dispatcher_unregister_svc_handler(gatt->handler);
     volatile uint8_t* secret = (volatile uint8_t*)&gatt->info;
     for(size_t i=0; i<sizeof(gatt->info); i++) secret[i]=0;
@@ -139,6 +140,7 @@ bool ble_gatt_connect(BleGatt* gatt, const BleDevice* dev) {
 }
 
 void ble_gatt_tick(BleGatt* gatt) {
+    ble_gatt_pair_maintain(gatt);
     ble_gatt_lock(gatt);
     bool confirm = gatt->confirm_pending && gatt->conn_handle != BLE_GATT_NO_HANDLE;
     uint16_t confirm_handle = gatt->conn_handle;

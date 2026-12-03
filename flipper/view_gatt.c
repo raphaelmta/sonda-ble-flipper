@@ -9,7 +9,7 @@ static void state_line(Canvas* canvas, const BleGattInfo* g) {
         .read_attempted = g->read_attempted,
         .read_ok = g->read_ok,
         .att_error = g->error_source == BleGattErrorAtt ? g->error : 0,
-        .unpaired = true,
+        .unpaired = !g->read_encrypted,
         .value_len = g->value_len,
         .truncated = g->truncated || g->value_overflow,
     };
@@ -43,7 +43,7 @@ void ble_view_draw_gatt(Canvas* canvas, const BleViewModel* m) {
         canvas_draw_str(canvas, 0, 52, m->dump_active ? "Reading selected peer" : "Stopped");
         state_line(canvas, g);
     } else if(m->screen == BleScreenServices) {
-        ble_view_header(canvas, "Services", "Right bulk");
+        ble_view_header(canvas, "Services", "<sec >bulk");
         for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {
             size_t i = m->service_scroll + row;
             if(i >= g->service_count) break;
@@ -54,6 +54,52 @@ void ble_view_draw_gatt(Canvas* canvas, const BleViewModel* m) {
             snprintf(line, sizeof(line), "Bulk saved: %u", m->dump_count);
             canvas_draw_str(canvas, 0, 62, line);
         } else state_line(canvas, g);
+    } else if(m->screen == BleScreenPairOptions) {
+        static const char* modes[] = {"Just Works", "Show passkey", "Enter passkey", "Compare number"};
+        ble_view_header(canvas, "Pairing mode", "Back services");
+        for(size_t i = 0; i < COUNT_OF(modes); i++)
+            ble_view_row(canvas, i, m->pair_option == i, modes[i], NULL, NULL);
+        snprintf(line, sizeof(line), "Right bond:%s OK next", m->pair_bond ? "Y" : "N");
+        canvas_draw_str(canvas, 0, 62, line);
+    } else if(m->screen == BleScreenPairConfirm) {
+        char addr[18];
+        ble_view_format_addr(addr, m->peer.addr);
+        ble_view_header(canvas, "Pair selected target?", NULL);
+        canvas_draw_str(canvas, 0, 23, addr);
+        canvas_draw_str(canvas, 0, 35, m->pair_bond ? "Flipper bond: Yes" : "Flipper bond: No");
+        static const char* modes[] = {"Just Works", "Show code", "Enter code", "Compare number"};
+        snprintf(line, sizeof(line), "Mode: %s", modes[m->pair_option]);
+        canvas_draw_str(canvas, 0, 47, line);
+        canvas_draw_str(canvas, 0, 62, "OK pair Back cancel");
+    } else if(m->screen == BleScreenPairStatus) {
+        ble_view_header(canvas, "BLE pairing", "Back cancel");
+        if(g->pair_enter) {
+            canvas_draw_str(canvas, 0, 23, "Enter phone passkey:");
+            for(size_t i = 0; i < 6; i++) {
+                snprintf(line, sizeof(line), "%u", m->pair_code[i]);
+                canvas_draw_str(canvas, 24 + i * 12, 42, line);
+                if(m->pair_digit == i) canvas_draw_frame(canvas, 21 + i * 12, 31, 10, 14);
+            }
+            canvas_draw_str(canvas, 0, 62, "Arrows edit OK send");
+        } else if(g->pair_confirm) {
+            snprintf(line, sizeof(line), "Compare %06lu", (unsigned long)g->pair_numeric);
+            canvas_draw_str(canvas, 0, 29, line);
+            canvas_draw_str(canvas, 0, 62, "OK yes Back no");
+        } else if(g->pair_show) {
+            snprintf(line, sizeof(line), "Phone code: %06lu", (unsigned long)g->pair_numeric);
+            canvas_draw_str(canvas, 0, 30, line);
+            canvas_draw_str(canvas, 0, 62, "Enter on phone");
+        } else if(g->pair_state == 2) {
+            canvas_draw_str(canvas, 0, 30, g->pair_encrypted ? "Encrypted" : "Pairing complete");
+            canvas_draw_str(canvas, 0, 62, "Back services");
+        } else if(g->pair_state == 3) {
+            snprintf(line, sizeof(line), "Failed: 0x%02X", g->pair_reason);
+            canvas_draw_str(canvas, 0, 30, line);
+            canvas_draw_str(canvas, 0, 62, "Back services");
+        } else {
+            canvas_draw_str(canvas, 0, 30, "Waiting for peer...");
+            canvas_draw_str(canvas, 0, 62, "Back cancel");
+        }
     } else if(m->screen == BleScreenChars) {
         ble_view_header(canvas, "Characteristics", "OK select");
         for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {

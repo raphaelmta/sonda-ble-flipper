@@ -1,0 +1,96 @@
+diff --git a/esp32_marauder/CommandLine.cpp b/esp32_marauder/CommandLine.cpp
+index 9057aa6..ca7ea75 100644
+--- a/esp32_marauder/CommandLine.cpp
++++ b/esp32_marauder/CommandLine.cpp
+@@ -217,6 +217,17 @@ void CommandLine::runCommand(String input) {
+     Serial.println("#" + input);
+ 
+   LinkedList<String> cmd_args = this->parseCommand(input, " ");
++
++  if(cmd_args.get(0) == "sondable") {
++    #if defined(HAS_BT) && defined(HAS_NIMBLE_2)
++      wifi_scan_obj.sonda_wire_mode = true;
++      Serial.println("SB1,READY");
++      this->startScanFromCLI(BT_SCAN_ALL, TFT_GREEN, " Sonda BLE5");
++    #else
++      Serial.println("SB1,UNSUPPORTED");
++    #endif
++    return;
++  }
+   
+   //// Admin commands
+   // Help
+@@ -299,6 +310,7 @@ void CommandLine::runCommand(String input) {
+ 
+   // Stop Scan
+   if (cmd_args.get(0) == STOPSCAN_CMD) {
++    wifi_scan_obj.sonda_wire_mode = false;
+     int f_arg = this->argSearch(&cmd_args, "-f");
+     
+     uint8_t old_scan_mode=wifi_scan_obj.currentScanMode;
+diff --git a/esp32_marauder/WiFiScan.cpp b/esp32_marauder/WiFiScan.cpp
+index 132f179..d8b3ac2 100644
+--- a/esp32_marauder/WiFiScan.cpp
++++ b/esp32_marauder/WiFiScan.cpp
+@@ -929,6 +929,49 @@ extern "C" {
+           if (wifi_scan_obj.bt_pending_clear)
+             return;
+ 
++          if(wifi_scan_obj.sonda_wire_mode && wifi_scan_obj.currentScanMode == BT_SCAN_ALL) {
++            const size_t copied = len > 255 ? 255 : len;
++            uint8_t flags = (advertisedDevice->isLegacyAdvertisement() ? 1 : 0) |
++                            (advertisedDevice->isConnectable() ? 2 : 0) |
++                            (advertisedDevice->isScannable() ? 4 : 0);
++            uint8_t sid = 0xff, primary = 0, secondary = 0, status = len > 255 ? 2 : 0;
++            #if CONFIG_BT_NIMBLE_EXT_ADV
++              sid = advertisedDevice->getSetId();
++              primary = advertisedDevice->getPrimaryPhy();
++              secondary = advertisedDevice->getSecondaryPhy();
++              if(status != 2) status = advertisedDevice->getDataStatus();
++            #endif
++            if(status > 2) status = 2;
++            String body = "SB1,";
++            body.reserve(640);
++            auto appendHex = [&body](uint32_t value, unsigned digits) {
++              static const char hex[] = "0123456789ABCDEF";
++              for(int shift = (int)(digits - 1) * 4; shift >= 0; shift -= 4)
++                body += hex[(value >> shift) & 15];
++            };
++            appendHex(flags, 2); body += ',';
++            for(size_t i = 0; i < mac.length(); i++) if(mac[i] != ':') body += (char)toupper(mac[i]);
++            body += ',';
++            appendHex(advertisedDevice->getAddressType(), 2); body += ',';
++            appendHex(sid, 2); body += ',';
++            appendHex(primary, 2); body += ',';
++            appendHex(secondary, 2); body += ',';
++            appendHex(advertisedDevice->haveTXPower() ? (uint8_t)advertisedDevice->getTXPower() : 0x7f, 2); body += ',';
++            appendHex((uint8_t)rssi, 2); body += ',';
++            appendHex(status, 2); body += ',';
++            appendHex(len > 65535 ? 65535 : len, 4); body += ',';
++            appendHex(copied, 4); body += ',';
++            for(size_t i = 0; i < copied; i++) appendHex(payLoad[i], 2);
++            uint16_t crc = 0xffff;
++            for(size_t i = 0; i < body.length(); i++) {
++              crc ^= (uint16_t)(uint8_t)body[i] << 8;
++              for(unsigned bit = 0; bit < 8; bit++) crc = (crc & 0x8000) ? (crc << 1) ^ 0x1021 : crc << 1;
++            }
++            body += '*'; appendHex(crc, 4);
++            Serial.println(body);
++            return;
++          }
++
+           wifi_scan_obj.bt_cb_busy = true;
+     
+           int buf = 0;
+diff --git a/esp32_marauder/WiFiScan.h b/esp32_marauder/WiFiScan.h
+index d0ed30c..94ee2cc 100644
+--- a/esp32_marauder/WiFiScan.h
++++ b/esp32_marauder/WiFiScan.h
+@@ -667,6 +667,7 @@ class WiFiScan
+ 
+ 
+   public:
++    bool sonda_wire_mode = false;
+     volatile bool bt_cb_busy = false;
+     volatile bool bt_pending_clear = false;
+ 

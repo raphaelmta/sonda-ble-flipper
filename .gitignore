@@ -48,3 +48,6 @@ compile_commands.json
 .DS_Store
 .claude/
 .superpowers/
+
+# Planos e desenhos de trabalho: ficam só na máquina
+docs/

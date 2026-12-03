@@ -10,8 +10,10 @@
 8. Ativar perfil automático para MAC público ou aleatório estático de alvo próprio. Verificar alvo ausente, mesmo nome em outro MAC, tipo de endereço diferente, falhas repetidas, cancelamento na lista e reinício do app. Nunca habilitar para endereço privado rotativo.
 9. Salvar JSONL e confirmar MAC, nome, fabricante e valor hexadecimal no cartão SD. Analisar com `tools/analyze.py` e política local em `local/`; um candidato exige repetição e revisão humana.
 10. Se houver adaptador BR/EDR no Linux, executar `tools/classic_bridge.py` apenas com MACs próprios permitidos e conferir nome, classe e UUIDs. Sem adaptador, marcar pendente.
-11. Conferir que NFC, Sub-GHz e Bluetooth com o app do telefone continuam operando. Se algo falhar, restaurar o pacote anterior e registrar o resultado.
+11. Em alvo próprio conectado manualmente, testar os quatro modos de pareamento (Just Works, mostrar código, digitar código, comparar número), com e sem bond. Antes, fazer backup de `/int/.bt.keys`. Manter o telefone desbloqueado; registrar o estado mostrado nos dois lados, timeout, recusa e cancelamento. Com bond, reiniciar o Flipper, reconectar e conferir `security:encrypted` em um relatório de leitura. Não anotar códigos nem chaves.
+12. Com a ponte BLE5 no Marauder Mini v3 (backup da flash e caminho de reversão conferidos), capturar o anúncio estendido de um aparelho próprio. Testar **Marauder GPIO** e a importação com `tools/marauder_usb_import.py` seguida de **Marauder USB**; conferir na tela endereço, SID e PHYs e, no JSONL, `collector`, `advertising`, `original_ad_len` e `data_status`.
+13. Conferir que NFC, Sub-GHz e Bluetooth com o app do telefone continuam operando. Se algo falhar, restaurar o pacote anterior e registrar o resultado.
 
-Anúncios estendidos, pareamento/passkey/bonding e a ponte Classic para a tela do Flipper seguem pendentes dos gates de firmware e hardware descritos no plano de expansão.
+A UART GPIO entre o Mini v3 e o Flipper, a recepção de indicações e a ponte Classic para a tela do Flipper seguem pendentes. Nos registros de bancada versionados, não incluir nome de aparelho, endereço, payload bruto, caminho do diretório pessoal nem hash de base de chaves; esses dados ficam em `local/`.
 
 Sem o Flipper conectado e sem alvos próprios identificados, registrar a etapa como pendente, não como aprovada.

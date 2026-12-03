@@ -9,3 +9,4 @@ typedef struct {
 } BleScanCore;
 
 bool ble_scan_core_accept(BleScanCore* core, const BleLegacyReport* report);
+bool ble_scan_core_accept_external(BleScanCore* core, const SondaWireReport* report, uint32_t tick);

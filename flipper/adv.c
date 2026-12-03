@@ -74,8 +74,8 @@ static void ble_adv_add_uuid128(BleDevice* dev, const uint8_t* value) {
     else dev->uuid_truncated = true;
 }
 
-void ble_adv_parse(BleDevice* dev, const uint8_t* data, uint8_t len) {
-    uint8_t i = 0;
+void ble_adv_parse(BleDevice* dev, const uint8_t* data, size_t len) {
+    size_t i = 0;
     while(i + 1 < len) {
         uint8_t field_len = data[i];
         if(field_len == 0 || i + 1 + field_len > len) break;

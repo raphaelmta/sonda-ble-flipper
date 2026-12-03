@@ -15,4 +15,4 @@
 #define APPLE_TYPE_FIND_MY        0x12
 
 /** merge AD structures (adv data or scan response) into dev */
-void ble_adv_parse(BleDevice* dev, const uint8_t* data, uint8_t len);
+void ble_adv_parse(BleDevice* dev, const uint8_t* data, size_t len);

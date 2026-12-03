@@ -11,13 +11,13 @@ index 40d3c18..074a6e2 100644
              "ble_basic",
          ],
 diff --git a/targets/f7/api_symbols.csv b/targets/f7/api_symbols.csv
-index 3ed0bea..1907faa 100644
+index 3ed0bea..716d31f 100644
 --- a/targets/f7/api_symbols.csv
 +++ b/targets/f7/api_symbols.csv
 @@ -1,5 +1,5 @@
  entry,status,name,type,params
 -Version,+,87.1,,
-+Version,+,87.2,,
++Version,+,87.3,,
  Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
  Header,+,applications/main/archive/helpers/archive_helpers_ext.h,,
  Header,+,applications/services/applications.h,,
@@ -29,7 +29,16 @@ index 3ed0bea..1907faa 100644
  Function,-,furi_hal_bt_init,void,
  Function,+,furi_hal_bt_is_active,_Bool,
  Function,+,furi_hal_bt_is_alive,_Bool,
-@@ -1399,10 +1400,12 @@ Function,+,furi_hal_bt_start_packet_rx,void,"uint8_t, uint8_t"
+@@ -1391,6 +1392,8 @@ Function,+,furi_hal_bt_is_testing_supported,_Bool,
+ Function,+,furi_hal_bt_lock_core2,void,
+ Function,+,furi_hal_bt_nvm_sram_sem_acquire,void,
+ Function,+,furi_hal_bt_nvm_sram_sem_release,void,
++Function,+,furi_hal_bt_pairing_configure,uint8_t,"uint8_t, _Bool, _Bool"
++Function,+,furi_hal_bt_pairing_restore,void,
+ Function,+,furi_hal_bt_reinit,void,
+ Function,+,furi_hal_bt_set_key_storage_change_callback,void,"BleGlueKeyStorageChangedCallback, void*"
+ Function,+,furi_hal_bt_start_advertising,void,
+@@ -1399,10 +1402,12 @@ Function,+,furi_hal_bt_start_packet_rx,void,"uint8_t, uint8_t"
  Function,+,furi_hal_bt_start_packet_tx,void,"uint8_t, uint8_t, uint8_t"
  Function,+,furi_hal_bt_start_radio_stack,_Bool,
  Function,+,furi_hal_bt_start_rx,void,uint8_t
@@ -42,11 +51,68 @@ index 3ed0bea..1907faa 100644
  Function,+,furi_hal_bt_stop_tone_tx,void,
  Function,+,furi_hal_bt_unlock_core2,void,
  Function,+,furi_hal_bt_update_battery_level,void,uint8_t
+@@ -2044,6 +2049,7 @@ Function,-,gamma,double,double
+ Function,-,gamma_r,double,"double, int*"
+ Function,-,gammaf,float,float
+ Function,-,gammaf_r,float,"float, int*"
++Function,-,gap_configure_pairing,uint8_t,"uint8_t, _Bool, _Bool"
+ Function,-,gap_emit_ble_beacon_status_event,void,_Bool
+ Function,-,gap_extra_beacon_get_config,const GapExtraBeaconConfig*,
+ Function,-,gap_extra_beacon_get_data,uint8_t,uint8_t*
+@@ -2055,6 +2061,7 @@ Function,-,gap_extra_beacon_start,_Bool,
+ Function,-,gap_extra_beacon_stop,_Bool,
+ Function,-,gap_get_state,GapState,
+ Function,-,gap_init,_Bool,"GapConfig*, const GapRootSecurityKeys*, GapEventCallback, void*"
++Function,-,gap_restore_pairing,uint8_t,
+ Function,-,gap_start_advertising,void,
+ Function,-,gap_stop_advertising,void,
+ Function,-,gap_thread_stop,void,
 diff --git a/targets/f7/ble_glue/gap.c b/targets/f7/ble_glue/gap.c
-index 38fc5e4..4d98b17 100644
+index 38fc5e4..9774e90 100644
 --- a/targets/f7/ble_glue/gap.c
 +++ b/targets/f7/ble_glue/gap.c
-@@ -356,8 +356,14 @@ static void gap_init_svc(Gap* gap, const GapRootSecurityKeys* root_keys) {
+@@ -53,6 +53,40 @@ typedef enum {
+ 
+ static Gap* gap = NULL;
+ 
++uint8_t gap_configure_pairing(uint8_t io_capability, bool mitm, bool bonding) {
++    if(!gap || io_capability > IO_CAP_KEYBOARD_DISPLAY) return BLE_STATUS_FAILED;
++    uint8_t status = aci_gap_set_io_capability(io_capability);
++    if(status) return status;
++    return aci_gap_set_authentication_requirement(
++        bonding, mitm ? MITM_PROTECTION_REQUIRED : MITM_PROTECTION_NOT_REQUIRED,
++        CFG_SC_SUPPORT, false, CFG_ENCRYPTION_KEY_SIZE_MIN, CFG_ENCRYPTION_KEY_SIZE_MAX,
++        mitm ? USE_FIXED_PIN_FOR_PAIRING_FORBIDDEN : USE_FIXED_PIN_FOR_PAIRING_ALLOWED,
++        0, CFG_IDENTITY_ADDRESS);
++}
++
++uint8_t gap_restore_pairing(void) {
++    if(!gap) return BLE_STATUS_FAILED;
++    uint8_t io = IO_CAP_DISPLAY_ONLY;
++    uint8_t mitm = MITM_PROTECTION_REQUIRED;
++    uint8_t fixed = USE_FIXED_PIN_FOR_PAIRING_FORBIDDEN;
++    bool keypress = false;
++    if(gap->config->pairing_method == GapPairingPinCodeVerifyYesNo) {
++        io = IO_CAP_DISPLAY_YES_NO;
++        keypress = true;
++    } else if(gap->config->pairing_method == GapPairingNone) {
++        io = IO_CAP_DISPLAY_YES_NO;
++        mitm = MITM_PROTECTION_NOT_REQUIRED;
++        fixed = USE_FIXED_PIN_FOR_PAIRING_ALLOWED;
++        keypress = true;
++    }
++    uint8_t status = aci_gap_set_io_capability(io);
++    if(status) return status;
++    return aci_gap_set_authentication_requirement(
++        gap->config->bonding_mode, mitm, CFG_SC_SUPPORT, keypress,
++        CFG_ENCRYPTION_KEY_SIZE_MIN, CFG_ENCRYPTION_KEY_SIZE_MAX,
++        fixed, 0, CFG_IDENTITY_ADDRESS);
++}
++
+ static void gap_advertise_start(GapState new_state);
+ static int32_t gap_app(void* context);
+ 
+@@ -356,8 +390,14 @@ static void gap_init_svc(Gap* gap, const GapRootSecurityKeys* root_keys) {
      // Initialize GAP interface
      // Skip fist symbol AD_TYPE_COMPLETE_LOCAL_NAME
      char* name = gap->service.adv_name + 1;
@@ -62,8 +128,58 @@ index 38fc5e4..4d98b17 100644
          0,
          strlen(name),
          &gap->service.gap_svc_handle,
+@@ -388,34 +428,7 @@ static void gap_init_svc(Gap* gap, const GapRootSecurityKeys* root_keys) {
+     }
+     // Set default PHY
+     hci_le_set_default_phy(ALL_PHYS_PREFERENCE, TX_2M_PREFERRED, RX_2M_PREFERRED);
+-    // Set I/O capability
+-    uint8_t auth_req_mitm_mode = MITM_PROTECTION_REQUIRED;
+-    uint8_t auth_req_use_fixed_pin = USE_FIXED_PIN_FOR_PAIRING_FORBIDDEN;
+-    bool keypress_supported = false;
+-    if(gap->config->pairing_method == GapPairingPinCodeShow) {
+-        aci_gap_set_io_capability(IO_CAP_DISPLAY_ONLY);
+-    } else if(gap->config->pairing_method == GapPairingPinCodeVerifyYesNo) {
+-        aci_gap_set_io_capability(IO_CAP_DISPLAY_YES_NO);
+-        keypress_supported = true;
+-    } else if(gap->config->pairing_method == GapPairingNone) {
+-        // "Just works" pairing method (iOS accepts it, it seems Android and Linux don't)
+-        auth_req_mitm_mode = MITM_PROTECTION_NOT_REQUIRED;
+-        auth_req_use_fixed_pin = USE_FIXED_PIN_FOR_PAIRING_ALLOWED;
+-        // If "just works" isn't supported, we want the numeric comparaison method
+-        aci_gap_set_io_capability(IO_CAP_DISPLAY_YES_NO);
+-        keypress_supported = true;
+-    }
+-    // Setup  authentication
+-    aci_gap_set_authentication_requirement(
+-        gap->config->bonding_mode,
+-        auth_req_mitm_mode,
+-        CFG_SC_SUPPORT,
+-        keypress_supported,
+-        CFG_ENCRYPTION_KEY_SIZE_MIN,
+-        CFG_ENCRYPTION_KEY_SIZE_MAX,
+-        auth_req_use_fixed_pin,
+-        0,
+-        CFG_IDENTITY_ADDRESS);
++    gap_restore_pairing();
+     // Configure whitelist
+     aci_gap_configure_whitelist();
+ }
+diff --git a/targets/f7/ble_glue/gap.h b/targets/f7/ble_glue/gap.h
+index 2113a87..72faa35 100644
+--- a/targets/f7/ble_glue/gap.h
++++ b/targets/f7/ble_glue/gap.h
+@@ -102,6 +102,9 @@ void gap_start_advertising(void);
+ 
+ void gap_stop_advertising(void);
+ 
++uint8_t gap_configure_pairing(uint8_t io_capability, bool mitm, bool bonding);
++uint8_t gap_restore_pairing(void);
++
+ GapState gap_get_state(void);
+ 
+ void gap_thread_stop(void);
 diff --git a/targets/f7/furi_hal/furi_hal_bt.c b/targets/f7/furi_hal/furi_hal_bt.c
-index 4c619c2..1b088bb 100644
+index 4c619c2..a8e55da 100644
 --- a/targets/f7/furi_hal/furi_hal_bt.c
 +++ b/targets/f7/furi_hal/furi_hal_bt.c
 @@ -77,10 +77,12 @@ static bool furi_hal_bt_radio_stack_is_supported(const BleGlueC2Info* info) {
@@ -101,7 +217,7 @@ index 4c619c2..1b088bb 100644
          return true;
      } else {
          return false;
-@@ -267,6 +271,41 @@ void furi_hal_bt_stop_advertising(void) {
+@@ -267,6 +271,51 @@ void furi_hal_bt_stop_advertising(void) {
      }
  }
  
@@ -140,11 +256,21 @@ index 4c619c2..1b088bb 100644
 +    return resp_len ? *(uint8_t*)resp : status;
 +}
 +
++uint8_t furi_hal_bt_pairing_configure(uint8_t io_capability, bool mitm, bool bonding) {
++    uint8_t status = gap_configure_pairing(io_capability, mitm, bonding);
++    if(status) gap_restore_pairing();
++    return status;
++}
++
++void furi_hal_bt_pairing_restore(void) {
++    gap_restore_pairing();
++}
++
  void furi_hal_bt_update_battery_level(uint8_t battery_level) {
      ble_svc_battery_state_update(&battery_level, NULL);
  }
 diff --git a/targets/furi_hal_include/furi_hal_bt.h b/targets/furi_hal_include/furi_hal_bt.h
-index 1711f70..9e003b2 100644
+index 1711f70..701348b 100644
 --- a/targets/furi_hal_include/furi_hal_bt.h
 +++ b/targets/furi_hal_include/furi_hal_bt.h
 @@ -26,6 +26,7 @@ typedef enum {
@@ -155,7 +281,7 @@ index 1711f70..9e003b2 100644
  } FuriHalBtStack;
  
  /** Initialize
-@@ -137,6 +138,42 @@ void furi_hal_bt_start_advertising(void);
+@@ -137,6 +138,46 @@ void furi_hal_bt_start_advertising(void);
   */
  void furi_hal_bt_stop_advertising(void);
  
@@ -194,6 +320,10 @@ index 1711f70..9e003b2 100644
 +    uint8_t params_len,
 +    void* resp,
 +    uint8_t resp_len);
++
++/** Temporarily set central-link pairing options. Restore after the procedure. */
++uint8_t furi_hal_bt_pairing_configure(uint8_t io_capability, bool mitm, bool bonding);
++void furi_hal_bt_pairing_restore(void);
 +
  /** Get BT/BLE system component state
   *

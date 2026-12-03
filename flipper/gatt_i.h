@@ -25,6 +25,8 @@ struct BleGatt {
     bool passkey_pending; // peer wants a passkey we cannot enter, answer 0 from the tick
     bool authorize_pending; // peer asks for authorization, tick allows it
     bool rebond_pending; // peer lost its keys, tick allows a rebond
+    bool pair_configured;
+    uint32_t pair_started;
     BleGattInfo info;
 };
 

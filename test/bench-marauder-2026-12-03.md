@@ -1,0 +1,15 @@
+# Bancada Marauder Mini v3 — 2026-12-03
+
+O Marauder foi ligado ao GPIO do Flipper e, em seguida, ao computador por USB com cabo de dados. O app companion do Momentum enviou `info` pela UART e recebeu `Hardware: Marauder Mini v3`, `Version: v1.12.1` e `ESP-IDF: v5.5.1-710-g8410210c9a`. A porta USB direta apareceu como CH340 (`/dev/ttyUSB0`); o log de boot identificou `esp32c5-eco2`. A CLI direta respondeu ao mesmo comando `info`. Não foi gravado firmware no módulo.
+
+| Capacidade | Evidência e conclusão |
+|---|---|
+| BLE legado | O comando `sniffbt` detectou uma vez o anunciante próprio, pelo nome local, em 10 s, com RSSI de −80 dBm. `stopscan` foi enviado ao fim. |
+| Saída serial do anúncio | Na versão `v1.12.1`, `BT_SCAN_ALL` imprime RSSI e **nome ou MAC**. Não imprime MAC junto com o nome, payload bruto, SID, PHY ou estado de fragmentação. O código da versão `v1.21.0` mantém esse formato. Portanto, a saída atual não supre o relatório descritivo nem a remontagem de anúncios estendidos da Sonda. |
+| BLE 5 / anúncios estendidos | Após desativar **Legacy** no anunciante do nRF Connect, o `sniffbt` detectou novamente o mesmo nome uma vez em 12 s, com RSSI de −79 dBm. O ESP32-C5 oferece hardware BLE 5, mas a saída do firmware não distinguiu esse evento por tipo, PHY ou SID e não trouxe os bytes do anúncio. O resultado depende da configuração informada no telefone; não houve captura independente dos cabeçalhos no ar. |
+| Bluetooth Classic | O ESP32-C5 não implementa BR/EDR. `btmgmt info` no computador continuou sem controlador Bluetooth (`Index list with 0 items`); a CH340 é uma porta serial, não um adaptador HCI. |
+| Pareamento e GATT | O Marauder atual não oferece à Sonda um protocolo de cliente GATT com passkey, bond, escrita, notificação e indicação. Essas operações já existentes na Sonda continuam no rádio interno do Flipper; o pareamento foi implementado depois e está em [bench-pairing-2026-12-03.md](bench-pairing-2026-12-03.md). |
+
+O módulo **não resolve sozinho** as lacunas. Para aproveitar o C5 como receptor BLE 5 sem substituir a pilha do Flipper, seria necessário modificar e compilar firmware específico do Marauder para emitir relatórios de anúncio completos por UART, implementar ingestão limitada e versionada na Sonda e validar a cadeia com um anunciante estendido conhecido. Isso mudaria o firmware do módulo e exige imagem recuperável e teste de reversão. Para Classic permanece necessário outro rádio BR/EDR, por exemplo um adaptador Linux compatível.
+
+Fontes consultadas: [Marauder Mini v3](https://github.com/justcallmekoko/ESP32Marauder/wiki/Marauder-Mini-v3), [ESP-IDF — suporte Bluetooth por chip](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/bt-architecture/overview.html), [ESP-IDF — descoberta estendida no C5](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c5/api-guides/ble/get-started/ble-device-discovery.html) e `WiFiScan.cpp` do Marauder nas tags [v1.12.1](https://github.com/justcallmekoko/ESP32Marauder/blob/v1.12.1/esp32_marauder/WiFiScan.cpp) e [v1.21.0](https://github.com/justcallmekoko/ESP32Marauder/blob/v1.21.0/esp32_marauder/WiFiScan.cpp).

@@ -3,6 +3,8 @@
 #include <string.h>
 #define CHECK(x) do { checks++; if(!(x)) { printf("FAIL line %d\n", __LINE__); fails++; } } while(0)
 static int connect_calls, read_calls, read_long_calls, resume_calls, write_calls, desc_write_calls;
+static int pair_calls, passkey_calls, confirm_calls;
+static uint32_t last_passkey;
 static BleDevice on_air;
 static bool available;
 static uint32_t last_snapshot_age;
@@ -33,6 +35,12 @@ bool ble_gatt_write_descriptor(BleGatt* g, uint16_t handle, const uint8_t* data,
     UNUSED(g); if(handle && data && len) desc_write_calls++; return true;
 }
 bool ble_gatt_set_notify(BleGatt* g, uint8_t mode) { UNUSED(g); UNUSED(mode); return true; }
+bool ble_gatt_pair_begin(BleGatt* g, BlePairMode mode, bool bonding) {
+    UNUSED(g); UNUSED(mode); UNUSED(bonding); pair_calls++; return true;
+}
+bool ble_gatt_pair_passkey(BleGatt* g, uint32_t code) { UNUSED(g); passkey_calls++; last_passkey=code; return true; }
+bool ble_gatt_pair_confirm(BleGatt* g, bool yes) { UNUSED(g); UNUSED(yes); confirm_calls++; return true; }
+void ble_gatt_pair_cancel(BleGatt* g) { UNUSED(g); }
 void ble_gatt_snapshot(BleGatt* g, BleGattInfo* out) { UNUSED(g); UNUSED(out); }
 static bool ev(InputKey key, InputType type) {
     InputEvent e = {.key = key, .type = type};
@@ -85,6 +93,25 @@ int main(void) {
     app.model.gatt.state=BleGattStateReady;
     app.model.gatt.services_done=true;
     app.model.gatt.service_count=1;
+    ev(InputKeyLeft,InputTypeShort);
+    CHECK(app.model.screen==BleScreenPairOptions);
+    ev(InputKeyRight,InputTypeShort);
+    CHECK(app.model.pair_bond);
+    ev(InputKeyDown,InputTypeShort);
+    ev(InputKeyDown,InputTypeShort);
+    CHECK(app.model.pair_option==BlePairEnterPasskey);
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(app.model.screen==BleScreenPairConfirm && pair_calls==0);
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(app.model.screen==BleScreenPairStatus && pair_calls==1);
+    app.model.gatt.pair_state=1; app.model.gatt.pair_enter=true;
+    ev(InputKeyUp,InputTypeShort);
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(passkey_calls==1 && last_passkey==100000);
+    app.model.gatt.pair_enter=false; app.model.gatt.pair_confirm=true;
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(confirm_calls==1);
+    app.model.screen=BleScreenServices;
     ev(InputKeyRight,InputTypeShort);
     CHECK(app.model.screen==BleScreenDumpConfirm && !app.model.dump_active);
     ev(InputKeyBack,InputTypeShort);
@@ -143,6 +170,22 @@ int main(void) {
     CHECK(app.profile_save_requested && app.model.auto_profile_active);
     ev(InputKeyRight,InputTypeLong);
     CHECK(!app.auto_target.active && !app.model.auto_profile_active);
+    app.model.screen=BleScreenMode; app.model.scan_mode=BleScanActive;
+    ev(InputKeyDown,InputTypeShort);
+    CHECK(app.model.scan_mode==BleScanMarauder);
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(app.model.screen==BleScreenList && resume_calls==4);
+    app.model.screen=BleScreenDetail; app.model.peer.external=true;
+    app.model.peer.connectable=true;
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(app.model.screen==BleScreenDetail && connect_calls==1);
+    ev(InputKeyRight,InputTypeShort);
+    CHECK(app.model.screen==BleScreenDetail && !app.auto_target.active);
+    app.model.screen=BleScreenMode; app.model.scan_mode=BleScanMarauder;
+    ev(InputKeyDown,InputTypeShort);
+    CHECK(app.model.scan_mode==BleScanMarauderUsb);
+    ev(InputKeyOk,InputTypeShort);
+    CHECK(app.model.screen==BleScreenList && resume_calls==5);
     printf("%d checks, %d failed\n",checks,fails);
     return fails?1:0;
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <furi.h>
+#include "marauder_wire.h"
 
 #define BLE_SCAN_MAX_DEVICES 32
 #define BLE_SCAN_NAME_LEN    32
@@ -23,8 +24,8 @@ typedef struct {
     uint8_t mf_len;
     uint8_t mf[BLE_SCAN_MF_LEN]; // manufacturer data, company id in dev->company
     bool mf_truncated;
-    uint8_t adv_data_len;
-    uint8_t adv_data[31];
+    uint16_t adv_data_len;
+    uint8_t adv_data[SONDA_EXT_DATA_MAX];
     uint8_t scan_rsp_data_len;
     uint8_t scan_rsp_data[31];
     uint8_t sd_len;
@@ -40,13 +41,21 @@ typedef struct {
     bool uuid_truncated;
     bool connectable;
     bool scan_rsp; // answered an active scan request
+    bool external;
+    bool legacy;
+    uint8_t sid;
+    uint8_t primary_phy;
+    uint8_t secondary_phy;
+    int8_t tx_power;
+    uint8_t data_status;
+    uint16_t original_adv_len;
     char name[BLE_SCAN_NAME_LEN];
     // 0x2A00 read over gatt, wins over the advertised name: apple never sends one
     char gatt_name[BLE_SCAN_NAME_LEN];
 } BleDevice;
 
 typedef struct BleScan BleScan;
-typedef enum { BleScanPassive = 0, BleScanActive = 1 } BleScanMode;
+typedef enum { BleScanPassive = 0, BleScanActive = 1, BleScanMarauder = 2, BleScanMarauderUsb = 3 } BleScanMode;
 
 BleScan* ble_scan_alloc(void);
 void ble_scan_free(BleScan* scan);
@@ -66,3 +75,4 @@ typedef struct {
 void ble_scan_poll(BleScan* scan);
 void ble_scan_get_metrics(BleScan* scan, BleScanMetrics* out);
 uint32_t ble_scan_report_count(BleScan* scan);
+bool ble_scan_running(BleScan* scan);

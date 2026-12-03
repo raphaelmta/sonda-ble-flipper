@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     uint32_t session_id;
     const char* device_id;
+    const char* collector;
     const char* source;
     const char* uuid;
     int8_t rssi;
@@ -48,6 +49,7 @@ typedef struct {
     size_t value_bytes_len;
     uint16_t value_handle;
     const char* security;
+    bool bond_requested;
     bool write_attempted;
     bool write_done;
     bool write_confirmed;
@@ -55,6 +57,13 @@ typedef struct {
     uint32_t event_tick;
     uint32_t stream_dropped;
     bool indication;
+    bool legacy_advertising;
+    uint8_t sid;
+    uint8_t primary_phy;
+    uint8_t secondary_phy;
+    int8_t tx_power;
+    uint8_t data_status;
+    uint16_t original_adv_len;
 } SondaBleObservation;
 
 typedef size_t (*SondaBleWrite)(void* context, const char* bytes, size_t len);

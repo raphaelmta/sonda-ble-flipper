@@ -8,11 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// arm newlib has uint32_t = unsigned long, the app prints it with "%lu".
-// match that on 64-bit hosts, else varargs read garbage. a macro, not a typedef:
-// libc headers above already declared it (glibc unconditionally)
-#define uint32_t unsigned long
-
 #ifndef MIN
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #endif
@@ -23,6 +18,7 @@
 typedef struct FuriMutex FuriMutex;
 typedef struct FuriMessageQueue FuriMessageQueue;
 typedef struct FuriString FuriString;
+typedef struct FuriStreamBuffer FuriStreamBuffer;
 typedef enum { FuriMutexTypeNormal } FuriMutexType;
 
 // the event test compiles gatt_event.c, which takes the gatt lock per event
@@ -41,3 +37,7 @@ void furi_mutex_free(FuriMutex* mutex);
 void furi_delay_ms(uint32_t milliseconds);
 uint32_t furi_get_tick(void);
 uint32_t furi_ms_to_ticks(uint32_t milliseconds);
+FuriStreamBuffer* furi_stream_buffer_alloc(size_t size, size_t trigger);
+void furi_stream_buffer_free(FuriStreamBuffer* buffer);
+size_t furi_stream_buffer_send(FuriStreamBuffer* buffer, const void* data, size_t len, uint32_t wait);
+size_t furi_stream_buffer_receive(FuriStreamBuffer* buffer, void* data, size_t len, uint32_t wait);

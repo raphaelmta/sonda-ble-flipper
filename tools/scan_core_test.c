@@ -35,5 +35,16 @@ int main(void) {
     assert(response_core.devices[0].scan_rsp_data_len==sizeof(name));
     assert(!memcmp(response_core.devices[0].adv_data,"\x02\x01\x06",3));
     assert(!memcmp(response_core.devices[0].scan_rsp_data,name,sizeof(name)));
+    // Extended advertising is kept with SID/PHY and complete raw bytes.
+    SondaWireReport ext={.addr={1,2,3,4,5,6},.addr_type=1,.sid=4,
+        .primary_phy=1,.secondary_phy=2,.rssi=-42,.data_len=36,.original_len=36};
+    ext.data[0]=35; ext.data[1]=0xff; ext.data[2]=0x75; ext.data[3]=0x00;
+    assert(ble_scan_core_accept_external(&response_core,&ext,3));
+    assert(response_core.count==2);
+    assert(response_core.devices[1].external && !response_core.devices[1].legacy);
+    assert(response_core.devices[1].adv_data_len==36 && response_core.devices[1].sid==4);
+    assert(response_core.devices[1].company==0x0075);
+    ext.sid=5;
+    assert(ble_scan_core_accept_external(&response_core,&ext,4) && response_core.count==3);
     puts("scan_core_test ok");
 }

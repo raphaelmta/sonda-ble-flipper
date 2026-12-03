@@ -100,10 +100,13 @@ bool ble_scanner_handle_input(BleScannerApp* app, const InputEvent* event) {
     if(event->type != InputTypeShort) return true;
     if(m->screen == BleScreenMode) {
         if(event->key == InputKeyBack) return false;
-        if(event->key == InputKeyUp || event->key == InputKeyDown)
-            m->scan_mode = m->scan_mode == BleScanPassive ? BleScanActive : BleScanPassive;
+        if(event->key == InputKeyUp)
+            m->scan_mode = m->scan_mode == BleScanPassive ? BleScanMarauderUsb : m->scan_mode - 1;
+        else if(event->key == InputKeyDown)
+            m->scan_mode = m->scan_mode == BleScanMarauderUsb ? BleScanPassive : m->scan_mode + 1;
         else if(event->key == InputKeyOk) {
-            if(m->radio_confirmation_needed) m->screen = BleScreenRadioConfirm;
+            if(m->radio_confirmation_needed && m->scan_mode != BleScanMarauder &&
+               m->scan_mode != BleScanMarauderUsb) m->screen = BleScreenRadioConfirm;
             else {
                 ble_scanner_scan_resume(app);
                 m->screen = BleScreenList;
@@ -137,8 +140,8 @@ bool ble_scanner_handle_input(BleScannerApp* app, const InputEvent* event) {
         if(event->key == InputKeyBack) m->screen = BleScreenList;
         else if(event->key == InputKeyUp) m->detail_page = (m->detail_page + 2) % 3;
         else if(event->key == InputKeyDown) m->detail_page = (m->detail_page + 1) % 3;
-        else if(event->key == InputKeyOk && m->peer.connectable) m->screen = BleScreenConfirm;
-        else if(event->key == InputKeyRight && m->peer.connectable)
+        else if(event->key == InputKeyOk && m->peer.connectable && !m->peer.external) m->screen = BleScreenConfirm;
+        else if(event->key == InputKeyRight && m->peer.connectable && !m->peer.external)
             m->screen = BleScreenAutoConfirm;
         else if(event->key == InputKeyLeft) { m->info_back = BleScreenDetail; m->screen = BleScreenInfo; }
     } else if(m->screen == BleScreenConfirm) {
@@ -182,6 +185,9 @@ bool ble_scanner_handle_input(BleScannerApp* app, const InputEvent* event) {
             ble_gatt_disconnect(app->gatt);
             ble_scanner_scan_resume(app);
             m->screen = BleScreenDetail;
+        } else if(event->key == InputKeyLeft && m->gatt.state == BleGattStateReady &&
+                  !app->auto_connect_attempt) {
+            m->screen = BleScreenPairOptions;
         } else if(event->key == InputKeyRight && m->gatt.state == BleGattStateReady &&
                   m->gatt.services_done) {
             m->screen = BleScreenDumpConfirm;
@@ -194,6 +200,49 @@ bool ble_scanner_handle_input(BleScannerApp* app, const InputEvent* event) {
         } else if(event->key == InputKeyUp || event->key == InputKeyDown) {
             m->service_sel = step(m->service_sel, m->gatt.service_count, event->key);
             ble_view_scroll(m->service_sel, &m->service_scroll);
+        }
+    } else if(m->screen == BleScreenPairOptions) {
+        if(event->key == InputKeyBack) m->screen = BleScreenServices;
+        else if(event->key == InputKeyUp) m->pair_option = m->pair_option == BlePairJustWorks ?
+            BlePairCompareNumber : m->pair_option - 1;
+        else if(event->key == InputKeyDown) m->pair_option = m->pair_option == BlePairCompareNumber ?
+            BlePairJustWorks : m->pair_option + 1;
+        else if(event->key == InputKeyRight) m->pair_bond = !m->pair_bond;
+        else if(event->key == InputKeyOk && m->gatt.state == BleGattStateReady)
+            m->screen = BleScreenPairConfirm;
+    } else if(m->screen == BleScreenPairConfirm) {
+        if(event->key == InputKeyBack) m->screen = BleScreenPairOptions;
+        else if(event->key == InputKeyOk && m->gatt.state == BleGattStateReady) {
+            memset(m->pair_code, 0, sizeof(m->pair_code));
+            m->pair_digit = 0;
+            ble_gatt_pair_begin(app->gatt, m->pair_option, m->pair_bond);
+            m->screen = BleScreenPairStatus;
+        }
+    } else if(m->screen == BleScreenPairStatus) {
+        if(m->gatt.pair_enter) {
+            if(event->key == InputKeyBack) ble_gatt_pair_cancel(app->gatt);
+            else if(event->key == InputKeyLeft && m->pair_digit) m->pair_digit--;
+            else if(event->key == InputKeyRight && m->pair_digit < 5) m->pair_digit++;
+            else if(event->key == InputKeyUp) m->pair_code[m->pair_digit] =
+                (m->pair_code[m->pair_digit] + 1) % 10;
+            else if(event->key == InputKeyDown) m->pair_code[m->pair_digit] =
+                (m->pair_code[m->pair_digit] + 9) % 10;
+            else if(event->key == InputKeyOk) {
+                uint32_t code = 0;
+                for(size_t i = 0; i < 6; i++) code = code * 10 + m->pair_code[i];
+                if(!ble_gatt_pair_passkey(app->gatt, code)) ble_gatt_pair_cancel(app->gatt);
+                memset(m->pair_code, 0, sizeof(m->pair_code));
+                m->gatt.pair_enter = false;
+            }
+        } else if(m->gatt.pair_confirm) {
+            if(event->key == InputKeyOk || event->key == InputKeyBack) {
+                if(!ble_gatt_pair_confirm(app->gatt, event->key == InputKeyOk))
+                    ble_gatt_pair_cancel(app->gatt);
+                m->gatt.pair_confirm = false;
+            }
+        } else if(event->key == InputKeyBack) {
+            if(m->gatt.pair_state == 1) ble_gatt_pair_cancel(app->gatt);
+            else m->screen = BleScreenServices;
         }
     } else if(m->screen == BleScreenChars) {
         if(event->key == InputKeyBack) m->screen = BleScreenServices;

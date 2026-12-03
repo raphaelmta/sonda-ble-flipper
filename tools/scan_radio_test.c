@@ -1,5 +1,7 @@
 #include "scan.h"
+#include "marauder_import.h"
 #include <furi_hal_bt.h>
+#include <furi_hal_serial.h>
 #include <furi_ble/event_dispatcher.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +15,23 @@ static BleEventAckStatus (*registered_handler)(void*, void*);
 static void* registered_context;
 static uint32_t now_tick;
 static struct FuriMutex mutex;
+struct FuriStreamBuffer { uint8_t bytes[4096]; size_t len; };
+struct FuriHalSerialHandle { int unused; };
+static struct FuriHalSerialHandle serial;
+bool sonda_marauder_import(BleScanCore* core, uint32_t tick, uint32_t* processed, uint32_t* malformed) { (void)core; (void)tick; *processed=*malformed=0; return false; }
+FuriStreamBuffer* furi_stream_buffer_alloc(size_t size, size_t trigger) { (void)size; (void)trigger; return calloc(1,sizeof(FuriStreamBuffer)); }
+void furi_stream_buffer_free(FuriStreamBuffer* b) { free(b); }
+size_t furi_stream_buffer_send(FuriStreamBuffer* b, const void* data, size_t len, uint32_t wait) { (void)wait; if(b->len+len>sizeof(b->bytes)) return 0; memcpy(b->bytes+b->len,data,len); b->len+=len; return len; }
+size_t furi_stream_buffer_receive(FuriStreamBuffer* b, void* data, size_t len, uint32_t wait) { (void)wait; if(len>b->len) len=b->len; memcpy(data,b->bytes,len); memmove(b->bytes,b->bytes+len,b->len-len); b->len-=len; return len; }
+FuriHalSerialHandle* furi_hal_serial_control_acquire(int id) { (void)id; return &serial; }
+void furi_hal_serial_control_release(FuriHalSerialHandle* h) { (void)h; }
+void furi_hal_serial_init(FuriHalSerialHandle* h, uint32_t baud) { (void)h; (void)baud; }
+void furi_hal_serial_deinit(FuriHalSerialHandle* h) { (void)h; }
+void furi_hal_serial_async_rx_start(FuriHalSerialHandle* h, void (*cb)(FuriHalSerialHandle*, FuriHalSerialRxEvent, void*), void* context, bool dma) { (void)h; (void)cb; (void)context; (void)dma; }
+void furi_hal_serial_async_rx_stop(FuriHalSerialHandle* h) { (void)h; }
+uint8_t furi_hal_serial_async_rx(FuriHalSerialHandle* h) { (void)h; return 0; }
+void furi_hal_serial_tx(FuriHalSerialHandle* h, const uint8_t* data, size_t len) { (void)h; (void)data; (void)len; }
+void furi_hal_serial_tx_wait_complete(FuriHalSerialHandle* h) { (void)h; }
 
 FuriMutex* furi_mutex_alloc(FuriMutexType type) { (void)type; return &mutex; }
 void furi_mutex_free(FuriMutex* ptr) { (void)ptr; }
@@ -61,9 +80,14 @@ int main(void) {
     CHECK(last_scan_active);
     uint8_t scan_response_event[]={0x04,0x3e,12,2,1,4,0,1,2,3,4,5,6,0,0xc0};
     CHECK(registered_handler(scan_response_event,registered_context)==BleEventAckFlowEnable);
+    uint8_t weaker_response_event[]={0x04,0x3e,12,2,1,4,0,0,2,3,4,5,6,0,0xa6};
+    CHECK(registered_handler(weaker_response_event,registered_context)==BleEventAckFlowEnable);
+    BleDevice stable_order[2];
+    CHECK(ble_scan_snapshot(scan,stable_order,2,15000)==2);
+    CHECK(stable_order[0].addr[0]==0 && stable_order[1].addr[0]==1);
     BleScanMetrics metrics={0};
     ble_scan_get_metrics(scan,&metrics);
-    CHECK(metrics.scan_responses==1);
+    CHECK(metrics.scan_responses==2);
     BleDevice visible[1];
     now_tick=16000;
     CHECK(ble_scan_snapshot(scan,visible,1,60000)==1);

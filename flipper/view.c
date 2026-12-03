@@ -54,11 +54,11 @@ static void ble_view_draw_unsupported(Canvas* canvas) {
 static void ble_view_draw_list(Canvas* canvas, const BleViewModel* model) {
     char line[32];
     if(model->scanning) {
-        snprintf(line, sizeof(line), "%c %u rsp%lu l%lu", model->scan_mode == BleScanActive ? 'A' : 'P', model->count,
+        snprintf(line, sizeof(line), "%c %u rsp%lu l%lu", model->scan_mode == BleScanMarauderUsb ? 'U' : model->scan_mode == BleScanMarauder ? 'M' : model->scan_mode == BleScanActive ? 'A' : 'P', model->count,
                  (unsigned long)model->metrics.scan_responses,
                  (unsigned long)(model->metrics.dropped + model->metrics.malformed));
     } else {
-        snprintf(line, sizeof(line), "%c scan failed: 0x%02X", model->scan_mode == BleScanActive ? 'A' : 'P', model->scan_status);
+        snprintf(line, sizeof(line), "%c scan failed: 0x%02X", model->scan_mode == BleScanMarauderUsb ? 'U' : model->scan_mode == BleScanMarauder ? 'M' : model->scan_mode == BleScanActive ? 'A' : 'P', model->scan_status);
     }
     ble_view_header(canvas, line, model->auto_profile_active ? "AUTO" : "<info");
 
@@ -94,7 +94,6 @@ static void ble_view_draw_detail(Canvas* canvas, const BleViewModel* model) {
     ble_view_format_addr(line, dev->addr);
     canvas_draw_str(canvas, 0, 21, line);
     canvas_draw_str(canvas, 104, 21, dev->addr_type ? "rand" : "pub");
-
     const char* vendor = ble_vendor_label(dev);
     if(dev->company != BLE_SCAN_NO_COMPANY) {
         snprintf(line, sizeof(line), "%s  co 0x%04X", vendor ? vendor : "?", dev->company);
@@ -105,7 +104,9 @@ static void ble_view_draw_detail(Canvas* canvas, const BleViewModel* model) {
 
     snprintf(line, sizeof(line), "RSSI %d avg %.1f", dev->rssi, (double)dev->rssi_avg);
     canvas_draw_str(canvas, 0, 41, line);
-    snprintf(
+    if(dev->external)
+        snprintf(line, sizeof(line), "%s SID %u PHY %u/%u", dev->legacy ? "Legacy" : "Extended", dev->sid, dev->primary_phy, dev->secondary_phy);
+    else snprintf(
         line,
         sizeof(line),
         "n %lu %s rsp:%c",
@@ -115,8 +116,8 @@ static void ble_view_draw_detail(Canvas* canvas, const BleViewModel* model) {
     // the page switch needs a key hint, not just the "1/2" counter
     if(model->report_status == 2) canvas_draw_str(canvas, 0, 62, "Report saved");
     else if(model->report_status == 3) canvas_draw_str(canvas, 0, 62, "SD/report failed");
-    else canvas_draw_str(canvas, 0, 62, dev->connectable ? "OK conn" : "Scan only");
-    if(!model->report_status)
+    else canvas_draw_str(canvas, 0, 62, dev->external ? "Hold OK save" : dev->connectable ? "OK conn" : "Scan only");
+    if(!model->report_status && !dev->external)
         canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, "Right auto");
 }
 
@@ -219,10 +220,10 @@ void ble_view_draw(Canvas* canvas, const BleViewModel* model) {
         ble_view_draw_unsupported(canvas);
     } else if(model->screen == BleScreenMode) {
         ble_view_header(canvas, "Choose BLE scan", NULL);
-        canvas_draw_str(canvas, 0, 25, model->scan_mode == BleScanPassive ? "> Passive" : "  Passive");
-        canvas_draw_str(canvas, 0, 37, model->scan_mode == BleScanActive ? "> Active" : "  Active");
-        canvas_draw_str(canvas, 0, 50, model->scan_mode == BleScanActive ? "Sends SCAN_REQ nearby" : "Listen only; no requests");
-        canvas_draw_str(canvas, 0, 62, "Up/Dn mode OK start");
+        canvas_draw_str(canvas, 0, 24, model->scan_mode == BleScanPassive ? "> Passive" : "  Passive");
+        canvas_draw_str(canvas, 0, 36, model->scan_mode == BleScanActive ? "> Active" : "  Active");
+        canvas_draw_str(canvas, 0, 48, model->scan_mode == BleScanMarauder ? "> Marauder GPIO" : "  Marauder GPIO");
+        canvas_draw_str(canvas, 0, 60, model->scan_mode == BleScanMarauderUsb ? "> Marauder USB" : "  Marauder USB");
     } else if(model->screen == BleScreenRadioConfirm) {
         ble_view_header(canvas, "Use radio for scan?", NULL);
         canvas_draw_str(canvas, 0, 26, "Flipper BT pauses");

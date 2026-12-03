@@ -77,6 +77,10 @@ int main(void) {
     reset();
     vendor(0x0C07, (const uint8_t[]){3, 'x', 'y', 'z'}, 4);
     CHECK(gatt.info.value_len == 3 && !gatt.info.truncated);
+    CHECK(!gatt.info.read_encrypted);
+    reset(); gatt.info.pair_encrypted=true;
+    vendor(0x0C07, (const uint8_t[]){1, 'z'}, 2);
+    CHECK(gatt.info.read_encrypted);
 
     // read blob appends where the plain read stopped
     reset();
@@ -140,9 +144,10 @@ int main(void) {
     CHECK(gatt.info.descs[1].handle==0x27 && gatt.info.descs[1].uuid_len==2);
 
     // Notification is captured only for the subscribed handle; indication still gets ACK.
-    reset(); gatt.info.notifying=true; gatt.info.notify_mode=1;
+    reset(); gatt.info.notifying=true; gatt.info.notify_mode=1; gatt.info.pair_encrypted=true;
     vendor(0x0C0F, (const uint8_t[]){0x16,0,2,0xAA,0xBB}, 5);
     CHECK(gatt.info.stream_count==1 && gatt.info.stream[0].value[0]==0xAA);
+    CHECK(gatt.info.stream[0].encrypted);
     vendor(0x0C0F, (const uint8_t[]){0x17,0,1,0xEE}, 4);
     CHECK(gatt.info.stream_count==1);
     vendor(0x0C0E, (const uint8_t[]){0x16,0,1,0xCC}, 4);
@@ -184,6 +189,27 @@ int main(void) {
     vendor_on(0x0099, 0x0C07, (const uint8_t[]){1, 'x'}, 2);
     CHECK(gatt.info.value_len == 0);
 
+    // Pairing events are claimed only for the central link selected by the operator.
+    reset(); gatt.info.pair_state=1; gatt.info.pair_mode=BlePairEnterPasskey;
+    CHECK(vendor_on(0x0099, 0x0402, NULL, 0) == BleEventNotAck);
+    CHECK(!gatt.passkey_pending);
+    CHECK(vendor(0x0402, NULL, 0) == BleEventAckFlowEnable);
+    CHECK(gatt.passkey_pending && gatt.info.pair_enter && gatt.info.pair_state==1);
+    reset(); gatt.info.pair_state=1;
+    CHECK(vendor(0x0409, (const uint8_t[]){0x4E,0x5E,0x01,0x00}, 4) == BleEventAckFlowEnable);
+    CHECK(gatt.info.pair_confirm && gatt.info.pair_numeric==89678);
+    CHECK(vendor(0x0401, (const uint8_t[]){0,0}, 2) == BleEventAckFlowEnable);
+    CHECK(gatt.info.pair_state==2 && !gatt.info.pair_confirm);
+    reset(); gatt.info.pair_state=1;
+    vendor(0x0401, (const uint8_t[]){2,1}, 2);
+    CHECK(gatt.info.pair_state==3 && gatt.info.pair_reason==1);
+    reset();
+    uint8_t encrypted[] = {0x04,0x08,4,0,0x40,0,1};
+    CHECK(ble_gatt_event_handler(encrypted,&gatt)==BleEventAckFlowEnable);
+    CHECK(gatt.info.pair_encrypted);
+    encrypted[4]=0x99;
+    CHECK(ble_gatt_event_handler(encrypted,&gatt)==BleEventNotAck);
+
     // disconnect ends the link and keeps the reason
     reset();
     {
@@ -193,6 +219,12 @@ int main(void) {
     CHECK(gatt.conn_handle == BLE_GATT_NO_HANDLE);
     CHECK(gatt.info.state == BleGattStateFailed);
     CHECK(gatt.info.error == 0x13);
+    reset(); gatt.info.pair_state=1; gatt.info.pair_enter=true;
+    {
+        uint8_t pckt[] = {0x04, 0x05, 4, 0x00, 0x40, 0x00, 0x13};
+        ble_gatt_event_handler(pckt, &gatt);
+    }
+    CHECK(gatt.info.pair_state==3 && !gatt.info.pair_enter);
 
     // our own hang-up is not an error
     reset();

@@ -24,7 +24,9 @@ static void reset(void) {
 int main(void) {
     const uint8_t value[]={0xDE,0xAD};
     reset(); g.info.chars[0].props=BLE_GATT_PROP_WRITE;
+    g.info.pair_encrypted=true;
     assert(ble_gatt_write(&g,value,sizeof(value),false));
+    assert(g.info.write_encrypted);
     assert(commands==1 && opcode==0xFD1C && params_len==7 && sent_state==BleGattStateBusy);
     assert(!memcmp(params,(const uint8_t[]){0x40,0,0x25,0,2,0xDE,0xAD},7));
     assert(g.info.write_pending && !g.info.write_confirmed);
@@ -36,6 +38,8 @@ int main(void) {
 
     reset(); g.info.chars[0].props=BLE_GATT_PROP_READ;
     assert(!ble_gatt_write(&g,value,sizeof(value),false) && commands==0);
+    g.info.pair_encrypted=true;
+    assert(ble_gatt_read(&g) && g.info.read_attempted && g.info.read_encrypted);
     reset(); g.info.chars[0].props=BLE_GATT_PROP_WRITE;
     g.info.state=BleGattStateBusy;
     assert(!ble_gatt_write(&g,value,sizeof(value),false) && commands==0);

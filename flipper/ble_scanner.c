@@ -72,6 +72,7 @@ void ble_scanner_select(BleScannerApp* app, uint8_t index) {
     ble_view_scroll(index, &m->scroll);
     memcpy(app->selected_addr, m->devices[index].addr, 6);
     app->selected_addr_type = m->devices[index].addr_type;
+    app->selected_sid = m->devices[index].sid;
     app->has_selection = true;
 }
 
@@ -84,6 +85,10 @@ void ble_scanner_scan_resume(BleScannerApp* app) {
 static void refresh_scan(BleScannerApp* app) {
     BleViewModel* m = &app->model;
     m->count = ble_scan_snapshot(app->scan, m->devices, BLE_SCAN_MAX_DEVICES, DEVICE_MAX_AGE);
+    if(m->scan_mode == BleScanMarauder && !ble_scan_running(app->scan)) {
+        m->scanning = false;
+        m->scan_status = 0xFD;
+    }
     m->reports = ble_scan_report_count(app->scan);
     ble_scan_get_metrics(app->scan, &m->metrics);
     if(!m->count) {
@@ -94,6 +99,7 @@ static void refresh_scan(BleScannerApp* app) {
     uint8_t index = m->selected < m->count ? m->selected : m->count - 1;
     for(uint8_t i = 0; i < m->count; i++) {
         if(m->devices[i].addr_type == app->selected_addr_type &&
+           m->devices[i].sid == app->selected_sid &&
            !memcmp(m->devices[i].addr, app->selected_addr, 6)) {
             index = i;
             if(m->screen == BleScreenDetail) m->peer = m->devices[i];
@@ -102,7 +108,8 @@ static void refresh_scan(BleScannerApp* app) {
     }
     m->selected = index;
     ble_view_scroll(index, &m->scroll);
-    if(m->screen == BleScreenList && app->auto_target.active && m->scanning) {
+    if(m->screen == BleScreenList && app->auto_target.active && m->scanning &&
+       m->scan_mode != BleScanMarauder && m->scan_mode != BleScanMarauderUsb) {
         uint32_t now = furi_get_tick();
         for(size_t i = 0; i < m->count; i++) {
             if(!ble_target_profile_matches(&app->auto_target, &m->devices[i], now,
@@ -140,6 +147,7 @@ static void refresh_gatt(BleScannerApp* app) {
         m->screen = BleScreenList;
         return;
     }
+    if(m->gatt.pair_state == 1) return;
     if(m->gatt.state == BleGattStateReady && !m->gatt.services_done) {
         ble_gatt_discover_services(app->gatt);
     } else if(m->screen >= BleScreenValue && m->screen <= BleScreenWriteConfirm &&
@@ -259,6 +267,14 @@ static bool save_report(BleScannerApp* app) {
     ble_scan_get_metrics(app->scan, &session.metrics);
     obs.session_id = session.session_id;
     obs.device_id = "selected-1";
+    obs.collector = peer.external ? "marauder-c5" : "flipper";
+    obs.legacy_advertising = peer.legacy;
+    obs.sid = peer.sid;
+    obs.primary_phy = peer.primary_phy;
+    obs.secondary_phy = peer.secondary_phy;
+    obs.tx_power = peer.tx_power;
+    obs.data_status = peer.data_status;
+    obs.original_adv_len = peer.original_adv_len;
     bool streaming = gatt->stream_count > 0;
     const BleGattStreamEvent* last = streaming ?
         &gatt->stream[(gatt->stream_head + BLE_GATT_STREAM_MAX - 1) % BLE_GATT_STREAM_MAX] : NULL;
@@ -272,7 +288,8 @@ static bool save_report(BleScannerApp* app) {
     obs.random_address = peer.addr_type != 0;
     obs.read_attempted = !streaming && !writing && gatt->read_attempted;
     obs.read_ok = !streaming && !writing && gatt->read_ok;
-    obs.unpaired = gatt->pair_state != 2;
+    obs.unpaired = streaming ? !last->encrypted : writing ? !gatt->write_encrypted :
+                   gatt->read_attempted ? !gatt->read_encrypted : !gatt->pair_encrypted;
     obs.att_error = gatt->error_source == BleGattErrorAtt ? gatt->error : 0;
     obs.error_code = gatt->error;
     static const char* const error_sources[] = {"none", "att", "stack", "hci", "app"};
@@ -280,7 +297,8 @@ static bool save_report(BleScannerApp* app) {
         error_sources[gatt->error_source] : "unknown";
     obs.value_len = streaming ? last->original_len : writing ? gatt->write_len : gatt->value_len;
     obs.truncated = streaming ? last->original_len > last->len :
-                    !writing && (gatt->truncated || gatt->value_overflow);
+                    !writing && (gatt->truncated || gatt->value_overflow ||
+                                 (peer.external && peer.data_status != 0));
     memcpy(obs.address, peer.addr, sizeof(obs.address));
     obs.address_type = peer.addr_type;
     obs.name = gatt->peer_name_set ? gatt->peer_name : peer.name;
@@ -304,7 +322,8 @@ static bool save_report(BleScannerApp* app) {
     obs.event_tick = streaming ? last->tick : 0;
     obs.stream_dropped = gatt->stream_dropped;
     obs.indication = streaming && last->indication;
-    obs.security = obs.unpaired ? "unpaired" : "paired";
+    obs.security = obs.unpaired ? "unpaired" : "encrypted";
+    obs.bond_requested = gatt->pair_state == 2 && gatt->pair_bond_requested;
     if((gatt->read_attempted || writing || streaming) && char_sel < gatt->char_count)
         ble_uuid_format(uuid, sizeof(uuid), gatt->chars[char_sel].uuid, gatt->chars[char_sel].uuid_len);
     else if(peer.uuid_count) snprintf(uuid, sizeof(uuid), "%04X", peer.uuids[0]);
@@ -348,7 +367,7 @@ int32_t ble_scanner_main(void* p) {
     profile_load(app);
     app->start_tick = furi_get_tick();
     app->session_id = furi_hal_random_get();
-    app->model.supported = ble_scan_is_supported();
+    app->model.supported = true; // the Marauder mode also works with a light internal radio stack
     app->model.screen = BleScreenMode;
     app->model.scan_mode = BleScanPassive;
     app->model.radio_confirmation_needed = furi_hal_bt_is_active();
@@ -367,11 +386,12 @@ int32_t ble_scanner_main(void* p) {
         BleViewModel* m = &app->model;
         if(got_input) {
             running = m->supported ? ble_scanner_handle_input(app, &event) : event.key != InputKeyBack;
-        } else if(app->gatt) {
-            ble_gatt_tick(app->gatt);
-            if(m->screen >= BleScreenServices) refresh_gatt(app);
+        } else {
+            if(app->gatt) ble_gatt_tick(app->gatt);
+            if(m->screen >= BleScreenServices && app->gatt) refresh_gatt(app);
             else if(m->scanning) refresh_scan(app);
-            else if(m->screen == BleScreenList && app->auto_target.active &&
+            else if(m->screen == BleScreenList &&
+                    (app->auto_target.active || m->scan_status == 0x82) &&
                     (int32_t)(furi_get_tick() - app->scan_retry_tick) >= 0)
                 ble_scanner_scan_resume(app);
             if(m->screen == BleScreenDumpProgress) dump_tick(app);

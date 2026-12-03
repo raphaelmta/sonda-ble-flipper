@@ -66,6 +66,7 @@ void ble_gatt_select(BleGatt* gatt, uint8_t char_index) {
         info->value_updates = 0;
         info->read_attempted = false;
         info->read_ok = false;
+        info->read_encrypted = false;
         info->cccd = 0;
         info->desc_count = 0;
         info->descs_truncated = false;
@@ -112,6 +113,7 @@ bool ble_gatt_write(BleGatt* gatt, const uint8_t* data, uint8_t len, bool withou
     info->write_len = len;
     info->write_handle = info->value_handle;
     info->write_without_response = without_response;
+    info->write_encrypted = info->pair_encrypted;
     memset(info->write_value, 0, sizeof(info->write_value));
     if(len) memcpy(info->write_value, data, len);
     info->write_pending = !without_response;
@@ -145,6 +147,7 @@ bool ble_gatt_write_descriptor(BleGatt* gatt, uint16_t handle, const uint8_t* da
     info->write_len = len;
     info->write_handle = handle;
     info->write_without_response = false;
+    info->write_encrypted = info->pair_encrypted;
     memset(info->write_value, 0, sizeof(info->write_value));
     if(len) memcpy(info->write_value, data, len);
     info->write_pending = true;
@@ -182,6 +185,7 @@ bool ble_gatt_set_notify(BleGatt* gatt, uint8_t mode) {
     info->write_confirmed = false;
     info->write_handle = info->cccd;
     info->write_without_response = false;
+    info->write_encrypted = info->pair_encrypted;
     info->write_len = 2;
     info->write_value[0] = mode;
     info->write_value[1] = 0;
@@ -213,6 +217,7 @@ bool ble_gatt_read(BleGatt* gatt) {
     info->resume_read = false;
     info->read_attempted = true;
     info->read_ok = false;
+    info->read_encrypted = info->pair_encrypted;
     info->value_len = 0;
     info->value_updates = 0;
     gatt->reading_long = false;

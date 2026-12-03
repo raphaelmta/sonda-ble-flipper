@@ -27,6 +27,9 @@ typedef enum {
     BleScreenWriteEdit,
     BleScreenWriteConfirm,
     BleScreenDumpProgress,
+    BleScreenPairOptions,
+    BleScreenPairConfirm,
+    BleScreenPairStatus,
 } BleScreen;
 
 typedef struct {
@@ -62,6 +65,10 @@ typedef struct {
     bool write_without_response;
     uint8_t write_notify_mode;
     bool auto_profile_active;
+    BlePairMode pair_option;
+    bool pair_bond;
+    uint8_t pair_digit;
+    uint8_t pair_code[6];
     uint8_t auto_profile_failures;
     bool dump_active;
     uint8_t dump_count;

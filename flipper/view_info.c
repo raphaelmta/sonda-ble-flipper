@@ -10,7 +10,7 @@ typedef struct {
 // lines must stay under 22 chars: FontSecondary is 6 px wide
 static const BleInfoPage pages[BLE_INFO_PAGES] = {
     {"Scan modes", {"Passive: listen only", "Active: sends", "SCAN_REQ nearby", "rsp = reply events", "Rsp:N proves nothing"}},
-    {"Coverage", {"Legacy BLE only", "No Classic or extended", "Silent phones absent", "Inventory keeps 60s", "GATT needs recent 15s"}},
+    {"Coverage", {"Marauder: BLE5 ads", "Classic needs BR/EDR", "Silent phones absent", "Inventory keeps 60s", "GATT: Flipper only"}},
     {"Signal", {"RSSI in dBm is", "approximate distance", "and not an attack or", "a security finding.", "Rotating addr = new ID"}},
     {"Inventory", {"Name and UUID are", "broadcast metadata.", "They do not reveal", "installed apps or", "private photos."}},
     {"Own targets", {"OK opens details.", "OK asks to connect.", "Hold OK saves JSONL", "for selected target", "only."}},
