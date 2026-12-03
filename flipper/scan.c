@@ -76,7 +76,9 @@ void ble_scan_free(BleScan* scan) {
 }
 
 bool ble_scan_is_supported(void) {
-    return furi_hal_bt_is_alive() && furi_hal_bt_get_radio_stack() == FuriHalBtStackFull;
+    return furi_hal_bt_is_alive() &&
+           (furi_hal_bt_get_radio_stack() == FuriHalBtStackFull ||
+            furi_hal_bt_get_radio_stack() == FuriHalBtStackFullExtended);
 }
 
 uint8_t ble_scan_start(BleScan* scan, BleScanMode mode) {

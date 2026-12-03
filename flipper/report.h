@@ -25,10 +25,36 @@ typedef struct {
     bool read_ok;
     bool unpaired;
     uint8_t att_error;
+    uint8_t error_code;
+    const char* error_source;
     size_t value_len;
     bool truncated;
     const char* status;
     const char* reason;
+    uint8_t address[6]; // controller byte order
+    uint8_t address_type;
+    const char* name;
+    const char* name_source;
+    bool manufacturer_present;
+    uint16_t manufacturer_id;
+    const uint8_t* manufacturer_data;
+    size_t manufacturer_len;
+    bool manufacturer_truncated;
+    const uint8_t* adv_data;
+    size_t adv_len;
+    const uint8_t* scan_rsp_data;
+    size_t scan_rsp_len;
+    const uint8_t* value;
+    size_t value_bytes_len;
+    uint16_t value_handle;
+    const char* security;
+    bool write_attempted;
+    bool write_done;
+    bool write_confirmed;
+    bool write_without_response;
+    uint32_t event_tick;
+    uint32_t stream_dropped;
+    bool indication;
 } SondaBleObservation;
 
 typedef size_t (*SondaBleWrite)(void* context, const char* bytes, size_t len);

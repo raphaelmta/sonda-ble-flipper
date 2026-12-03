@@ -4,8 +4,13 @@
 
 #define BLE_GATT_MAX_SERVICES 16
 #define BLE_GATT_MAX_CHARS    24
-#define BLE_GATT_VALUE_LEN    64
+#define BLE_GATT_MAX_DESCS    16
+#define BLE_GATT_VALUE_LEN    512
 #define BLE_GATT_NAME_LEN     20
+// Default ATT MTU is 23; a write request/command can carry at most MTU - 3.
+#define BLE_GATT_WRITE_MAX    20
+#define BLE_GATT_STREAM_MAX   64
+#define BLE_GATT_STREAM_VALUE 32
 
 // characteristic properties (core spec vol 3 part g 3.3.1.1)
 #define BLE_GATT_PROP_READ     0x02
@@ -28,6 +33,14 @@ typedef enum {
     BleGattStateFailed, // connect failed or link lost, see error
 } BleGattState;
 
+typedef enum {
+    BleGattErrorNone,
+    BleGattErrorAtt,
+    BleGattErrorStack,
+    BleGattErrorHci,
+    BleGattErrorApp,
+} BleGattErrorSource;
+
 typedef struct {
     uint16_t start;
     uint16_t end;
@@ -43,8 +56,24 @@ typedef struct {
 } BleGattChar;
 
 typedef struct {
+    uint16_t handle;
+    uint8_t uuid[16];
+    uint8_t uuid_len;
+} BleGattDesc;
+
+typedef struct {
+    uint32_t tick;
+    uint16_t handle;
+    uint8_t len;
+    uint8_t original_len;
+    bool indication;
+    uint8_t value[BLE_GATT_STREAM_VALUE];
+} BleGattStreamEvent;
+
+typedef struct {
     BleGattState state;
-    uint8_t error; // last hci/att error, 0 = none
+    uint8_t error; // last error code, 0 = none
+    BleGattErrorSource error_source;
     BleGattService services[BLE_GATT_MAX_SERVICES];
     uint8_t service_count;
     bool services_done;
@@ -52,13 +81,25 @@ typedef struct {
     uint8_t char_count;
     uint16_t value_handle; // characteristic whose value is held below
     uint8_t value[BLE_GATT_VALUE_LEN];
-    uint8_t value_len;
+    uint16_t value_len;
     uint32_t value_updates;
     bool read_attempted;
     bool read_ok;
     uint16_t cccd; // its client config descriptor, 0 = none found
+    BleGattDesc descs[BLE_GATT_MAX_DESCS];
+    uint8_t desc_count;
+    bool descs_truncated;
     bool descs_done;
     bool notifying; // notifications or indications enabled
+    bool notify_pending;
+    uint8_t notify_mode; // 0 off, 1 notify, 2 indicate
+    uint8_t notify_requested;
+    uint32_t notify_started;
+    bool notify_timed_out;
+    BleGattStreamEvent stream[BLE_GATT_STREAM_MAX];
+    uint8_t stream_head;
+    uint8_t stream_count;
+    uint32_t stream_dropped;
     // 0x2A00 value, the only real name apple devices ever hand out
     char peer_name[BLE_SCAN_NAME_LEN];
     bool peer_name_set;
@@ -71,7 +112,11 @@ typedef struct {
     // write char value: pending until the procedure complete arrives
     bool write_pending;
     bool write_done;
+    bool write_confirmed;
     uint8_t write_len;
+    uint8_t write_value[BLE_GATT_WRITE_MAX];
+    uint16_t write_handle;
+    bool write_without_response;
     // pairing, 0 none, 1 running, 2 paired, 3 failed (see pair_reason)
     uint8_t pair_state;
     uint8_t pair_reason;
@@ -102,6 +147,12 @@ void ble_gatt_select(BleGatt* gatt, uint8_t char_index);
 bool ble_gatt_read(BleGatt* gatt);
 /** fetches the bytes past the first read chunk, appended to the value */
 bool ble_gatt_read_long(BleGatt* gatt);
+/** Writes only when the selected characteristic has the requested property. */
+bool ble_gatt_write(BleGatt* gatt, const uint8_t* data, uint8_t len, bool without_response);
+/** Writes a descriptor previously discovered for the selected characteristic. */
+bool ble_gatt_write_descriptor(BleGatt* gatt, uint16_t handle, const uint8_t* data, uint8_t len);
+/** Configure the selected characteristic's CCCD: 0 off, 1 notify, 2 indicate. */
+bool ble_gatt_set_notify(BleGatt* gatt, uint8_t mode);
 /** looks for its cccd, sets descs_done */
 bool ble_gatt_discover_descs(BleGatt* gatt);
 /** reads the char's 0x2901 name, sets desc_done */

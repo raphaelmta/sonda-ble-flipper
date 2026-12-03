@@ -1,7 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
-typedef enum { FuriHalBtStackUnknown, FuriHalBtStackFull } FuriHalBtStack;
+typedef enum { FuriHalBtStackUnknown, FuriHalBtStackFull, FuriHalBtStackFullExtended } FuriHalBtStack;
 bool furi_hal_bt_is_alive(void);
 FuriHalBtStack furi_hal_bt_get_radio_stack(void);
 bool furi_hal_bt_is_active(void);

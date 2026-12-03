@@ -96,12 +96,22 @@ static void test_uuid_widths_and_name_limit(void) {
     assert(dev.name_truncated && dev.name[BLE_SCAN_NAME_LEN-1] == '\0');
 }
 
+static void test_full_legacy_manufacturer_data(void) {
+    uint8_t ad[31]={30,0xFF,0x4C,0x00};
+    for(size_t i=0;i<27;i++) ad[4+i]=(uint8_t)i;
+    BleDevice dev; init(&dev);
+    ble_adv_parse(&dev,ad,sizeof(ad));
+    assert(dev.mf_len==27 && !dev.mf_truncated);
+    assert(dev.mf[26]==26);
+}
+
 int main(void) {
     test_apple();
     test_company();
     test_service_only();
     test_truncated();
     test_uuid_widths_and_name_limit();
+    test_full_legacy_manufacturer_data();
     printf("adv_test ok\n");
     return 0;
 }

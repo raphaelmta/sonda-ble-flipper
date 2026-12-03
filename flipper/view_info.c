@@ -14,7 +14,7 @@ static const BleInfoPage pages[BLE_INFO_PAGES] = {
     {"Signal", {"RSSI in dBm is", "approximate distance", "and not an attack or", "a security finding.", "Rotating addr = new ID"}},
     {"Inventory", {"Name and UUID are", "broadcast metadata.", "They do not reveal", "installed apps or", "private photos."}},
     {"Own targets", {"OK opens details.", "OK asks to connect.", "Hold OK saves JSONL", "for selected target", "only."}},
-    {"GATT", {"Select one service", "and characteristic.", "OK reads one value.", "No pairing, writes", "or notifications."}},
+    {"GATT", {"Select a value; right", "opens write actions.", "Hex send needs OK.", "CCCD streams last", "30s, up to 64 evt."}},
     {"Interpretation", {"Auth error = barrier", "Readable != a flaw", "Need owner policy,", "expected auth and", "repeatable evidence."}},
 };
 

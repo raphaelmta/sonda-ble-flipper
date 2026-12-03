@@ -93,6 +93,7 @@ void ble_adv_parse(BleDevice* dev, const uint8_t* data, uint8_t len) {
             size_t n = MIN(value_len - 2, BLE_SCAN_MF_LEN);
             memcpy(dev->mf, value + 2, n);
             dev->mf_len = n;
+            dev->mf_truncated = value_len - 2 > BLE_SCAN_MF_LEN;
             if(dev->company == BLE_COMPANY_APPLE) {
                 ble_adv_parse_apple(dev, value + 2, value_len - 2);
             }

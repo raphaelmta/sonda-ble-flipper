@@ -9,13 +9,13 @@ TOOL = pathlib.Path(__file__).resolve().parents[1] / "tools" / "analyze.py"
 
 
 class AnalyzeTest(unittest.TestCase):
-    def run_case(self, obs, policy=None):
+    def run_case(self, obs, policy=None, schema=1):
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             report = root / "report.jsonl"
-            lines = [dict(schema=1, type="session", session_id=42, coverage="anuncios_legados",
+            lines = [dict(schema=schema, type="session", session_id=42, coverage="anuncios_legados",
                           received=10, processed=8, malformed=1, dropped=1, evicted=0),
-                     dict(schema=1, type="observation", session_id=42, device_id="selected-1",
+                     dict(schema=schema, type="observation", session_id=42, device_id="selected-1",
                           uuid="180F", source="gatt_read", read_attempted=True,
                           read_ok=True, unpaired=True, att_error=0, value_len=8,
                           truncated=False)]
@@ -46,6 +46,18 @@ class AnalyzeTest(unittest.TestCase):
         out = self.run_case({}, policy)
         self.assertEqual(out["observations"][0]["status"], "candidato")
         self.assertFalse(out["observations"][0]["confirmed"])
+
+    def test_schema_two_still_classifies_unpaired_read(self):
+        policy = {"session_id": 42, "devices": {"selected-1": {
+            "uuid": "180F", "sensitive_declared": True, "auth_required": True}}}
+        out = self.run_case({"value_hex": "0102030405060708"}, policy, schema=2)
+        self.assertEqual(out["observations"][0]["status"], "candidato")
+
+    def test_schema_two_paired_read_not_candidate(self):
+        policy = {"session_id": 42, "devices": {"selected-1": {
+            "uuid": "180F", "sensitive_declared": True, "auth_required": True}}}
+        out = self.run_case({"unpaired": False, "security": "bonded"}, policy, schema=2)
+        self.assertEqual(out["observations"][0]["status"], "inconclusivo")
 
     def test_auth_barrier_is_protection(self):
         out = self.run_case({"att_error": 5, "read_ok": False})

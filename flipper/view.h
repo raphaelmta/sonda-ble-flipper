@@ -7,8 +7,7 @@
 #define BLE_VIEW_ROWS    5
 #define BLE_VIEW_ROW_H   10
 #define BLE_VIEW_LIST_Y0 19
-// four hex rows of 8 bytes, all that fits above the hint lines
-#define BLE_VIEW_EDIT_MAX 32
+#define BLE_VIEW_EDIT_MAX BLE_GATT_WRITE_MAX
 
 typedef enum {
     BleScreenMode,
@@ -18,9 +17,16 @@ typedef enum {
     BleScreenConfirm,
     BleScreenSaveConfirm,
     BleScreenRadioConfirm,
+    BleScreenAutoConfirm,
+    BleScreenDumpConfirm,
     BleScreenServices,
     BleScreenChars,
     BleScreenValue,
+    BleScreenWriteActions,
+    BleScreenWriteDescs,
+    BleScreenWriteEdit,
+    BleScreenWriteConfirm,
+    BleScreenDumpProgress,
 } BleScreen;
 
 typedef struct {
@@ -47,6 +53,21 @@ typedef struct {
     uint8_t service_scroll;
     uint8_t char_sel;
     uint8_t char_scroll;
+    uint8_t write_action;
+    uint8_t desc_sel;
+    uint8_t write_len;
+    uint8_t write_bytes[BLE_VIEW_EDIT_MAX];
+    uint8_t write_nibble;
+    uint16_t write_handle;
+    bool write_without_response;
+    uint8_t write_notify_mode;
+    bool auto_profile_active;
+    uint8_t auto_profile_failures;
+    bool dump_active;
+    uint8_t dump_count;
+    uint8_t dump_service;
+    uint8_t dump_char;
+    uint8_t dump_status; // 0 none, 1 running, 2 done, 3 failed/cancelled
     uint8_t info_page;
     // screen Left came from, Back on the info pages returns to it
     BleScreen info_back;

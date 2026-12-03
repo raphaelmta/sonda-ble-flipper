@@ -13,6 +13,14 @@ class SourceTest(unittest.TestCase):
         self.assertIn("GNU GENERAL PUBLIC LICENSE", license_text)
         self.assertIn("Version 3", license_text)
 
+    def test_extended_stack_is_packaged_and_recognized(self):
+        build = (ROOT / "firmware/build.sh").read_text()
+        patch = (ROOT / "firmware/patches/momentum-ble-scan.patch").read_text()
+        self.assertIn("stm32wb5x_BLE_Stack_full_extended_fw.bin", build)
+        self.assertIn("ble_full_ext_adv", build)
+        self.assertIn("INFO_STACK_TYPE_BLE_FULL_EXT_ADV", patch)
+        self.assertIn("FuriHalBtStackFullExtended", patch)
+
     def test_default_build_has_no_flash(self):
         build = (ROOT / "firmware/build.sh").read_text()
         self.assertIn('case "${1:-build}"', build)

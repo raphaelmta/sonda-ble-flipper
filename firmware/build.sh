@@ -36,7 +36,14 @@ elif [ "${1:-build}" = nfc-app ]; then
   echo "nfc-app: $NFC_SRC not found" >&2; exit 2
 fi
 cd "$FW"
-opts=(COPRO_STACK_TYPE=ble_full COPRO_STACK_BIN=stm32wb5x_BLE_Stack_full_fw.bin COPRO_OB_DATA=../../ob_full.data)
+opts=(COMPACT=1 DEBUG=0 COPRO_STACK_TYPE=ble_full COPRO_STACK_BIN=stm32wb5x_BLE_Stack_full_fw.bin COPRO_OB_DATA=../../ob_full.data)
+if [ "${SONDA_EXTENDED:-0}" = 1 ]; then
+  opts=(COMPACT=1 DEBUG=0 COPRO_STACK_TYPE=ble_full_ext_adv COPRO_STACK_BIN=stm32wb5x_BLE_Stack_full_extended_fw.bin COPRO_OB_DATA=../../ob_full_extended.data COPRO_DISCLAIMER=--I-understand-what-I-am-doing=yes)
+  # Build the CM4 image before packaging. The pinned Momentum image currently
+  # overlaps the extended radio image; never emit an installable bad package.
+  nice -n 10 ./fbt "${opts[@]}" firmware_all
+  python3 "$ROOT/firmware/check_layout.py" build/f7-firmware-C/firmware.bin 0xC5000
+fi
 case "${1:-build}" in
   build) nice -n 10 ./fbt "${opts[@]}" updater_package fap_ble_scanner ${nfc[@]+"${nfc[@]}"} ;;
   firmware) nice -n 10 ./fbt "${opts[@]}" updater_package ;;

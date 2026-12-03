@@ -21,13 +21,19 @@ int main(void) {
     BleScanCore response_core={0};
     BleLegacyReport adv={0};
     adv.addr[0]=0x42; adv.event_type=0; adv.rssi=-55; adv.tick=1;
+    adv.data_len=3; adv.data[0]=2; adv.data[1]=1; adv.data[2]=6;
     assert(ble_scan_core_accept(&response_core,&adv));
     assert(response_core.count==1 && !response_core.devices[0].scan_rsp);
+    assert(response_core.devices[0].adv_data_len==3);
     adv.event_type=4; adv.tick=2;
     const uint8_t name[]={5,9,'T','e','s','t'};
     adv.data_len=sizeof(name); memcpy(adv.data,name,sizeof(name));
     assert(ble_scan_core_accept(&response_core,&adv));
     assert(response_core.count==1 && response_core.devices[0].scan_rsp);
     assert(!strcmp(response_core.devices[0].name,"Test"));
+    assert(response_core.devices[0].adv_data_len==3);
+    assert(response_core.devices[0].scan_rsp_data_len==sizeof(name));
+    assert(!memcmp(response_core.devices[0].adv_data,"\x02\x01\x06",3));
+    assert(!memcmp(response_core.devices[0].scan_rsp_data,name,sizeof(name)));
     puts("scan_core_test ok");
 }

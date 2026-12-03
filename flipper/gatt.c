@@ -6,12 +6,14 @@
 #define TAG "BleGatt"
 
 #define OP_DISCONNECT          0x0406 // hci link control
+#define OP_CONFIRM_INDICATION  0xFD25
 #define OP_CREATE_CONNECTION   0xFC9C // aci_gap_create_connection
 #define OP_TERMINATE_GAP_PROC  0xFC9D
 #define GAP_DIRECT_CONN_PROC   0x40
 #define REASON_USER_TERMINATED 0x13
 
 #define CONNECT_TIMEOUT_MS 10000
+#define STREAM_TIMEOUT_MS 30000
 
 void ble_gatt_lock(BleGatt* gatt) {
     furi_check(furi_mutex_acquire(gatt->mutex, FuriWaitForever) == FuriStatusOk);
@@ -28,8 +30,13 @@ bool ble_gatt_command(
     const uint8_t* params,
     uint8_t len) {
     BleGattState prev = gatt->info.state;
+    if(state != BleGattStateConnecting && prev != BleGattStateReady) {
+        ble_gatt_unlock(gatt);
+        return false;
+    }
     gatt->info.state = state;
     gatt->info.error = 0;
+    gatt->info.error_source = BleGattErrorNone;
     ble_gatt_unlock(gatt);
 
     uint8_t status = furi_hal_bt_hci_command(opcode, params, len, NULL, 0);
@@ -41,6 +48,7 @@ bool ble_gatt_command(
             gatt->info.state = state == BleGattStateConnecting ? BleGattStateFailed : prev;
         }
         gatt->info.error = status;
+        gatt->info.error_source = BleGattErrorStack;
         ble_gatt_unlock(gatt);
     }
     return status == 0;
@@ -97,8 +105,8 @@ void ble_gatt_free(BleGatt* gatt) {
     ble_gatt_disconnect(gatt);
     ble_gatt_wait_down(gatt);
     ble_event_dispatcher_unregister_svc_handler(gatt->handler);
-    volatile uint8_t* secret = gatt->info.value;
-    for(size_t i=0; i<sizeof(gatt->info.value); i++) secret[i]=0;
+    volatile uint8_t* secret = (volatile uint8_t*)&gatt->info;
+    for(size_t i=0; i<sizeof(gatt->info); i++) secret[i]=0;
     furi_mutex_free(gatt->mutex);
     free(gatt);
 }
@@ -132,17 +140,39 @@ bool ble_gatt_connect(BleGatt* gatt, const BleDevice* dev) {
 
 void ble_gatt_tick(BleGatt* gatt) {
     ble_gatt_lock(gatt);
+    bool confirm = gatt->confirm_pending && gatt->conn_handle != BLE_GATT_NO_HANDLE;
+    uint16_t confirm_handle = gatt->conn_handle;
+    if(confirm) gatt->confirm_pending = false;
     bool expired = gatt->info.state == BleGattStateConnecting &&
                    furi_get_tick() - gatt->connect_started > CONNECT_TIMEOUT_MS;
     if(expired) {
         gatt->info.state = BleGattStateFailed;
         gatt->info.error = BLE_GATT_ERR_TIMEOUT;
+        gatt->info.error_source = BleGattErrorApp;
     }
     bool abandoned = gatt->info.state == BleGattStateIdle &&
                      gatt->conn_handle != BLE_GATT_NO_HANDLE;
+    bool stream_expired = gatt->info.notifying && !gatt->info.notify_timed_out &&
+                          gatt->info.state == BleGattStateReady &&
+                          furi_get_tick() - gatt->info.notify_started >= STREAM_TIMEOUT_MS;
+    if(stream_expired) gatt->info.notify_timed_out = true;
     ble_gatt_unlock(gatt);
+    if(confirm) {
+        uint8_t p[2];
+        ble_gatt_put16(p, confirm_handle);
+        if(furi_hal_bt_hci_command(OP_CONFIRM_INDICATION, p, sizeof(p), NULL, 0)) {
+            ble_gatt_lock(gatt);
+            if(gatt->conn_handle == confirm_handle) gatt->confirm_pending = true;
+            ble_gatt_unlock(gatt);
+        }
+    }
     if(expired) ble_gatt_terminate_connect();
     if(abandoned) ble_gatt_hangup(gatt);
+    if(stream_expired && !ble_gatt_set_notify(gatt, 0)) {
+        ble_gatt_lock(gatt);
+        gatt->info.notify_timed_out = false;
+        ble_gatt_unlock(gatt);
+    }
 }
 
 void ble_gatt_disconnect(BleGatt* gatt) {

@@ -8,18 +8,24 @@ static void state_line(Canvas* canvas, const BleGattInfo* g) {
     SondaBleEvidence evidence = {
         .read_attempted = g->read_attempted,
         .read_ok = g->read_ok,
-        .att_error = g->error,
+        .att_error = g->error_source == BleGattErrorAtt ? g->error : 0,
         .unpaired = true,
         .value_len = g->value_len,
         .truncated = g->truncated || g->value_overflow,
     };
     SondaBleAssessment assessment = sonda_ble_assess(&evidence, NULL);
-    if(g->state == BleGattStateConnecting) snprintf(line, sizeof(line), "Connecting...");
+    if(g->state == BleGattStateIdle) snprintf(line, sizeof(line), "Disconnected");
+    else if(g->state == BleGattStateConnecting) snprintf(line, sizeof(line), "Connecting...");
     else if(g->state == BleGattStateBusy) snprintf(line, sizeof(line), "Querying...");
     else if(g->state == BleGattStateFailed) snprintf(line, sizeof(line), "Link failed 0x%02X", g->error);
     else if(assessment.protected_read)
         snprintf(line, sizeof(line), "Protected ATT 0x%02X", g->error);
-    else if(g->error) snprintf(line, sizeof(line), "ATT error 0x%02X", g->error);
+    else if(g->error) {
+        const char* source = g->error_source == BleGattErrorAtt ? "ATT" :
+                             g->error_source == BleGattErrorStack ? "Stack" :
+                             g->error_source == BleGattErrorHci ? "HCI" : "App";
+        snprintf(line, sizeof(line), "%s error 0x%02X", source, g->error);
+    }
     else if(g->read_ok) snprintf(line, sizeof(line), "Readable; policy needed");
     else snprintf(line, sizeof(line), "Connected");
     canvas_draw_str(canvas, 0, 62, line);
@@ -28,15 +34,26 @@ static void state_line(Canvas* canvas, const BleGattInfo* g) {
 void ble_view_draw_gatt(Canvas* canvas, const BleViewModel* m) {
     const BleGattInfo* g = &m->gatt;
     char line[42];
-    if(m->screen == BleScreenServices) {
-        ble_view_header(canvas, "Services", "Back disconnect");
+    if(m->screen == BleScreenDumpProgress) {
+        ble_view_header(canvas, "Bulk read", "Back cancel");
+        snprintf(line, sizeof(line), "Saved %u / 128", m->dump_count);
+        canvas_draw_str(canvas, 0, 25, line);
+        snprintf(line, sizeof(line), "Service %u  char %u", m->dump_service + 1, m->dump_char + 1);
+        canvas_draw_str(canvas, 0, 38, line);
+        canvas_draw_str(canvas, 0, 52, m->dump_active ? "Reading selected peer" : "Stopped");
+        state_line(canvas, g);
+    } else if(m->screen == BleScreenServices) {
+        ble_view_header(canvas, "Services", "Right bulk");
         for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {
             size_t i = m->service_scroll + row;
             if(i >= g->service_count) break;
             ble_uuid_format(line, sizeof(line), g->services[i].uuid, g->services[i].uuid_len);
             ble_view_row(canvas, row, i == m->service_sel, line, NULL, NULL);
         }
-        state_line(canvas, g);
+        if(m->dump_status == 2) {
+            snprintf(line, sizeof(line), "Bulk saved: %u", m->dump_count);
+            canvas_draw_str(canvas, 0, 62, line);
+        } else state_line(canvas, g);
     } else if(m->screen == BleScreenChars) {
         ble_view_header(canvas, "Characteristics", "OK select");
         for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {
@@ -47,8 +64,61 @@ void ble_view_draw_gatt(Canvas* canvas, const BleViewModel* m) {
                          (g->chars[i].props & BLE_GATT_PROP_READ) ? "R" : "-");
         }
         state_line(canvas, g);
+    } else if(m->screen == BleScreenWriteActions) {
+        static const char* labels[] = {
+            "Write request", "Write no rsp", "Descriptor", "Notify on", "Indicate on", "Stream off"};
+        ble_view_header(canvas, "Write actions", "Back cancel");
+        uint8_t first = m->write_action >= BLE_VIEW_ROWS ? m->write_action - BLE_VIEW_ROWS + 1 : 0;
+        for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {
+            size_t i = first + row;
+            if(i >= COUNT_OF(labels)) break;
+            bool available = m->char_sel < g->char_count &&
+                (i == 0 ? (g->chars[m->char_sel].props & BLE_GATT_PROP_WRITE) :
+                 i == 1 ? (g->chars[m->char_sel].props & BLE_GATT_PROP_WRITE_NR) :
+                 i == 2 ? (g->descs_done && g->desc_count) :
+                 i == 3 ? (g->cccd && (g->chars[m->char_sel].props & BLE_GATT_PROP_NOTIFY)) :
+                 i == 4 ? (g->cccd && (g->chars[m->char_sel].props & BLE_GATT_PROP_INDICATE)) :
+                          g->notifying);
+            ble_view_row(canvas, row, i == m->write_action, labels[i], NULL, available ? "OK" : "-");
+        }
+        canvas_draw_str(canvas, 0, 62, "Explicit target only");
+    } else if(m->screen == BleScreenWriteDescs) {
+        ble_view_header(canvas, "Descriptors", "OK select");
+        uint8_t first = m->desc_sel >= BLE_VIEW_ROWS ? m->desc_sel - BLE_VIEW_ROWS + 1 : 0;
+        for(size_t row = 0; row < BLE_VIEW_ROWS; row++) {
+            size_t i = first + row;
+            if(i >= g->desc_count) break;
+            ble_uuid_format(line, sizeof(line), g->descs[i].uuid, g->descs[i].uuid_len);
+            char handle[8];
+            snprintf(handle, sizeof(handle), "%04X", g->descs[i].handle);
+            ble_view_row(canvas, row, i == m->desc_sel, line, NULL, handle);
+        }
+    } else if(m->screen == BleScreenWriteEdit || m->screen == BleScreenWriteConfirm) {
+        ble_view_header(canvas, m->screen == BleScreenWriteConfirm ? "Confirm write" : "Edit hex", "Back cancel");
+        snprintf(line, sizeof(line), "H:%04X  %u byte%s", m->write_handle, m->write_len,
+                 m->write_len == 1 ? "" : "s");
+        canvas_draw_str(canvas, 0, 23, line);
+        char hex[18];
+        uint8_t first = (m->write_nibble / 48) * 24;
+        for(uint8_t row = 0; row < 3; row++) {
+            uint8_t start = first + row * 8;
+            if(start >= m->write_len) break;
+            uint8_t count = MIN((uint8_t)(m->write_len - start), (uint8_t)8);
+            for(uint8_t i = 0; i < count; i++) snprintf(&hex[i * 2], 3, "%02X", m->write_bytes[start + i]);
+            hex[count * 2] = 0;
+            canvas_draw_str(canvas, 0, 34 + row * 9, hex);
+            if(m->screen == BleScreenWriteEdit && m->write_nibble / 16 == start / 8) {
+                uint8_t col = m->write_nibble % 16;
+                canvas_draw_frame(canvas, col * 6, 26 + row * 9, 7, 9);
+            }
+        }
+        if(m->screen == BleScreenWriteConfirm) canvas_draw_str(canvas, 0, 62, "OK SEND / Back edit");
+        else {
+            snprintf(line, sizeof(line), "Nib %u/%u Hold OK", m->write_nibble + 1, m->write_len * 2);
+            canvas_draw_str(canvas, 0, 62, line);
+        }
     } else {
-        ble_view_header(canvas, "Selected value", "Back");
+        ble_view_header(canvas, "Selected value", "Right actions");
         if(m->char_sel < g->char_count) {
             ble_uuid_format(line, sizeof(line), g->chars[m->char_sel].uuid, g->chars[m->char_sel].uuid_len);
             canvas_draw_str(canvas, 0, 24, line);
@@ -60,7 +130,13 @@ void ble_view_draw_gatt(Canvas* canvas, const BleViewModel* m) {
                 canvas_draw_str(canvas, 0, 49, "Content kept in RAM only");
             } else canvas_draw_str(canvas, 0, 37, "OK read once");
         }
-        if(m->report_status == 2) canvas_draw_str(canvas, 0, 62, "Report saved");
+        if(g->notifying) {
+            snprintf(line, sizeof(line), "%s: %u events lost %lu", g->notify_mode == 2 ? "Ind" : "Notify",
+                     g->stream_count, (unsigned long)g->stream_dropped);
+            canvas_draw_str(canvas, 0, 62, line);
+        } else if(g->write_done && g->write_confirmed) canvas_draw_str(canvas, 0, 62, "Write confirmed");
+        else if(g->write_done) canvas_draw_str(canvas, 0, 62, "Write sent / no ACK");
+        else if(m->report_status == 2) canvas_draw_str(canvas, 0, 62, "Report saved");
         else if(m->report_status == 3) canvas_draw_str(canvas, 0, 62, "SD/report failed");
         else state_line(canvas, g);
     }

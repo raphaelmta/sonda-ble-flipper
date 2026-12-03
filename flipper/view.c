@@ -60,7 +60,7 @@ static void ble_view_draw_list(Canvas* canvas, const BleViewModel* model) {
     } else {
         snprintf(line, sizeof(line), "%c scan failed: 0x%02X", model->scan_mode == BleScanActive ? 'A' : 'P', model->scan_status);
     }
-    ble_view_header(canvas, line, "<info");
+    ble_view_header(canvas, line, model->auto_profile_active ? "AUTO" : "<info");
 
     if(model->count == 0) {
         canvas_draw_str_aligned(
@@ -117,7 +117,7 @@ static void ble_view_draw_detail(Canvas* canvas, const BleViewModel* model) {
     else if(model->report_status == 3) canvas_draw_str(canvas, 0, 62, "SD/report failed");
     else canvas_draw_str(canvas, 0, 62, dev->connectable ? "OK conn" : "Scan only");
     if(!model->report_status)
-        canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, "Hold OK save");
+        canvas_draw_str_aligned(canvas, 127, 62, AlignRight, AlignBottom, "Right auto");
 }
 
 // "mf 4C 00 19" style dump, "-" when empty. buf 40 is enough
@@ -247,8 +247,22 @@ void ble_view_draw(Canvas* canvas, const BleViewModel* model) {
     } else if(model->screen == BleScreenSaveConfirm) {
         ble_view_header(canvas, "Save own target?", NULL);
         canvas_draw_str(canvas, 0, 28, "Selected target only");
-        canvas_draw_str(canvas, 0, 40, "No MAC or raw value");
+        canvas_draw_str(canvas, 0, 40, "MAC and raw hex saved");
         canvas_draw_str(canvas, 0, 62, "OK save  Back cancel");
+    } else if(model->screen == BleScreenAutoConfirm) {
+        char addr[18];
+        ble_view_format_addr(addr, model->peer.addr);
+        ble_view_header(canvas, "Auto connect target?", NULL);
+        canvas_draw_str(canvas, 0, 24, addr);
+        canvas_draw_str(canvas, 0, 36, "Exact MAC + addr type");
+        canvas_draw_str(canvas, 0, 48, "Max 3 failed tries");
+        canvas_draw_str(canvas, 0, 62, "OK enable Back cancel");
+    } else if(model->screen == BleScreenDumpConfirm) {
+        ble_view_header(canvas, "Read all own target?", NULL);
+        canvas_draw_str(canvas, 0, 25, "Readable chars only");
+        canvas_draw_str(canvas, 0, 37, "Max 128 x 512 bytes");
+        canvas_draw_str(canvas, 0, 49, "No auto pairing");
+        canvas_draw_str(canvas, 0, 62, "OK start Back cancel");
     } else if(model->screen == BleScreenInfo) {
         ble_view_draw_info(canvas, model);
     } else if(model->screen >= BleScreenServices) {

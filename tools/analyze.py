@@ -40,23 +40,25 @@ def classify(obs, policy):
 
 def analyze(report_path, policy_path=None):
     records = [json.loads(line) for line in Path(report_path).read_text().splitlines() if line.strip()]
-    sessions = [r for r in records if r.get("schema") == 1 and r.get("type") == "session"]
+    sessions = [r for r in records if r.get("schema") in (1, 2) and r.get("type") == "session"]
     if len(sessions) != 1:
-        raise ValueError("Relatório precisa de exatamente uma sessão schema 1")
+        raise ValueError("Relatório precisa de exatamente uma sessão schema 1 ou 2")
     session = sessions[0]
+    schema = session["schema"]
     policy = json.loads(Path(policy_path).read_text()) if policy_path else None
     if policy and policy.get("session_id") != session.get("session_id"):
         policy = None
     observations = []
     for obs in records:
-        if obs.get("type") != "observation" or obs.get("session_id") != session.get("session_id"):
+        if (obs.get("type") != "observation" or obs.get("schema") != schema or
+                obs.get("session_id") != session.get("session_id")):
             continue
         device_policy = (policy or {}).get("devices", {}).get(obs.get("device_id"), {})
         applicable = (device_policy.get("uuid") == obs.get("uuid") and
                       device_policy.get("sensitive_declared") is True and
                       device_policy.get("auth_required") is True)
         observations.append(classify(obs, applicable))
-    return {"schema": 1, "session_id": session.get("session_id"),
+    return {"schema": schema, "session_id": session.get("session_id"),
             "coverage": session.get("coverage", "unknown"),
             "loss_internal": session.get("malformed", 0) + session.get("dropped", 0),
             "evicted": session.get("evicted", 0),

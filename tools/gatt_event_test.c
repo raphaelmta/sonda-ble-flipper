@@ -15,6 +15,7 @@
     } while(0)
 
 static int locks, unlocks;
+uint32_t furi_get_tick(void) { return 1234; }
 
 FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout) {
     UNUSED(mutex);
@@ -103,6 +104,12 @@ int main(void) {
     CHECK(!gatt.info.long_done && gatt.info.truncated);
     CHECK(gatt.info.state == BleGattStateReady);
 
+    // A failed ST procedure is a controller/stack status, not an ATT response.
+    reset();
+    gatt.info.state = BleGattStateBusy;
+    vendor(0x0C10, (const uint8_t[]){0x91}, 1);
+    CHECK(gatt.info.error == 0x91 && gatt.info.error_source == BleGattErrorStack);
+
     // invalid offset while reading long is the end of the value, not an error
     reset();
     gatt.reading_long = true;
@@ -116,6 +123,41 @@ int main(void) {
     gatt.reading_long = true;
     vendor(0x0C11, (const uint8_t[]){0x1A, 0x18, 0x00, 0x05}, 4);
     CHECK(gatt.info.error == 0x05 && gatt.info.long_done);
+    CHECK(gatt.info.error_source == BleGattErrorAtt);
+
+    // A confirmed write completes only after the matching procedure result.
+    reset(); gatt.info.write_pending=true; gatt.info.state=BleGattStateBusy;
+    vendor(0x0C10, (const uint8_t[]){0}, 1);
+    CHECK(gatt.info.write_done && gatt.info.write_confirmed && !gatt.info.write_pending);
+    reset(); gatt.info.write_pending=true; gatt.info.state=BleGattStateBusy;
+    vendor(0x0C11, (const uint8_t[]){0x1C,0x25,0,0x05}, 4);
+    CHECK(gatt.info.write_done && !gatt.info.write_confirmed);
+
+    // Discovered descriptors are available for explicit writes.
+    reset(); gatt.descs_end=0x0030;
+    vendor(0x0C04, (const uint8_t[]){1,8,0x26,0,0x02,0x29,0x27,0,0x01,0x29}, 10);
+    CHECK(gatt.info.desc_count==2 && gatt.info.cccd==0x26);
+    CHECK(gatt.info.descs[1].handle==0x27 && gatt.info.descs[1].uuid_len==2);
+
+    // Notification is captured only for the subscribed handle; indication still gets ACK.
+    reset(); gatt.info.notifying=true; gatt.info.notify_mode=1;
+    vendor(0x0C0F, (const uint8_t[]){0x16,0,2,0xAA,0xBB}, 5);
+    CHECK(gatt.info.stream_count==1 && gatt.info.stream[0].value[0]==0xAA);
+    vendor(0x0C0F, (const uint8_t[]){0x17,0,1,0xEE}, 4);
+    CHECK(gatt.info.stream_count==1);
+    vendor(0x0C0E, (const uint8_t[]){0x16,0,1,0xCC}, 4);
+    CHECK(gatt.confirm_pending && gatt.info.stream_count==1);
+    gatt.info.notify_mode=2;
+    vendor(0x0C0E, (const uint8_t[]){0x16,0,1,0xDD}, 4);
+    CHECK(gatt.info.stream_count==2 && gatt.info.stream[1].indication);
+    for(unsigned i=0;i<BLE_GATT_STREAM_MAX;i++)
+        vendor(0x0C0E, (const uint8_t[]){0x16,0,1,0xDD}, 4);
+    CHECK(gatt.info.stream_count==BLE_GATT_STREAM_MAX && gatt.info.stream_dropped==2);
+
+    reset(); gatt.info.notify_pending=true; gatt.info.notify_requested=1;
+    gatt.info.write_pending=true; gatt.info.state=BleGattStateBusy;
+    vendor(0x0C10, (const uint8_t[]){0}, 1);
+    CHECK(gatt.info.notifying && gatt.info.notify_mode==1);
 
     // Central link completion must match the selected address and type.
     reset();

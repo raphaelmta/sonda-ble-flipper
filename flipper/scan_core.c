@@ -24,6 +24,13 @@ bool ble_scan_core_accept(BleScanCore* core, const BleLegacyReport* report) {
         dev->addr_type=report->addr_type;
         memcpy(dev->addr,report->addr,6);
     }
+    if(report->event_type == 4) {
+        dev->scan_rsp_data_len = report->data_len;
+        memcpy(dev->scan_rsp_data, report->data, report->data_len);
+    } else {
+        dev->adv_data_len = report->data_len;
+        memcpy(dev->adv_data, report->data, report->data_len);
+    }
     ble_adv_parse(dev,report->data,report->data_len);
     if(report->event_type<=1) dev->connectable=true;
     if(report->event_type==4) dev->scan_rsp=true;

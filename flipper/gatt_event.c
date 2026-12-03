@@ -18,11 +18,14 @@
 #define ACI_READ_RESP               0x0C07
 #define ACI_READ_BLOB_RESP          0x0C08
 #define ACI_READ_BY_GROUP_TYPE_RESP 0x0C0A
+#define ACI_INDICATION             0x0C0E
+#define ACI_NOTIFICATION           0x0C0F
 #define ACI_PROC_COMPLETE           0x0C10
 #define ACI_ERROR_RESP              0x0C11
 #define ATT_ERR_INVALID_OFFSET      0x07
 #define ATT_ERR_ATTR_NOT_FOUND      0x0A
 #define FIND_INFO_FORMAT_UUID16     0x01
+#define FIND_INFO_FORMAT_UUID128    0x02
 #define UUID_CHAR_DECLARATION       0x2803
 #define UUID_USER_DESC              0x2901
 #define UUID_CCCD                   0x2902
@@ -49,6 +52,7 @@ static BleEventAckStatus ble_gatt_on_le_meta(BleGatt* gatt, const uint8_t* d, ui
             if(gatt->info.state == BleGattStateConnecting) {
                 gatt->info.state = BleGattStateFailed;
                 gatt->info.error = d[0];
+                gatt->info.error_source = BleGattErrorHci;
                 return BleEventAckFlowEnable;
             }
             return BleEventNotAck;
@@ -63,6 +67,7 @@ static BleEventAckStatus ble_gatt_on_le_meta(BleGatt* gatt, const uint8_t* d, ui
         if(gatt->info.state != BleGattStateIdle) {
             gatt->info.state = BleGattStateReady;
             gatt->info.error = 0;
+            gatt->info.error_source = BleGattErrorNone;
         }
         return BleEventAckFlowEnable;
     }
@@ -105,21 +110,27 @@ static void ble_gatt_on_chars(BleGattInfo* info, const uint8_t* d, uint8_t len) 
 
 // handle + 16-bit uuid pairs. 128-bit ones are vendor descriptors, never the cccd
 static void ble_gatt_on_descs(BleGatt* gatt, const uint8_t* d, uint8_t len) {
-    if(d[2] != FIND_INFO_FORMAT_UUID16) return;
+    if(d[2] != FIND_INFO_FORMAT_UUID16 && d[2] != FIND_INFO_FORMAT_UUID128) return;
     uint8_t data_len = MIN(d[3], len - 4);
-    for(uint8_t i = 0; i + 4 <= data_len; i += 4) {
+    uint8_t entry_len = d[2] == FIND_INFO_FORMAT_UUID16 ? 4 : 18;
+    for(uint8_t i = 0; i + entry_len <= data_len; i += entry_len) {
         uint16_t handle = u16(&d[4 + i]);
-        uint16_t uuid = u16(&d[6 + i]);
+        uint16_t uuid = entry_len == 4 ? u16(&d[6 + i]) : 0;
         if(handle > gatt->descs_end) break;
         // next characteristic starts here when the char list was cut short
-        if(uuid == UUID_CHAR_DECLARATION) gatt->descs_end = handle - 1;
+        if(uuid == UUID_CHAR_DECLARATION) { gatt->descs_end = handle - 1; break; }
+        if(gatt->info.desc_count < BLE_GATT_MAX_DESCS) {
+            BleGattDesc* desc = &gatt->info.descs[gatt->info.desc_count++];
+            desc->handle = handle;
+            ble_gatt_copy_uuid(desc->uuid, &desc->uuid_len, &d[6 + i], entry_len - 2);
+        } else gatt->info.descs_truncated = true;
         if(uuid == UUID_CCCD && !gatt->info.cccd) gatt->info.cccd = handle;
         if(uuid == UUID_USER_DESC && !gatt->desc_handle) gatt->desc_handle = handle;
     }
 }
 
 static void ble_gatt_set_value(BleGattInfo* info, const uint8_t* value, uint8_t len) {
-    info->value_len = MIN(len, BLE_GATT_VALUE_LEN);
+    info->value_len = len;
     memcpy(info->value, value, info->value_len);
     info->value_updates++;
     info->read_ok = true;
@@ -129,7 +140,7 @@ static void ble_gatt_set_value(BleGattInfo* info, const uint8_t* value, uint8_t 
 
 // read blob responses of a read long continue where the plain read stopped
 static void ble_gatt_append_value(BleGattInfo* info, const uint8_t* value, uint8_t len) {
-    uint8_t room = BLE_GATT_VALUE_LEN - info->value_len;
+    uint16_t room = BLE_GATT_VALUE_LEN - info->value_len;
     uint8_t n = MIN(len, room);
     memcpy(&info->value[info->value_len], value, n);
     info->value_len += n;
@@ -166,6 +177,25 @@ static void ble_gatt_set_desc(BleGattInfo* info, const uint8_t* value, uint8_t l
     info->desc[len] = '\0';
 }
 
+static void ble_gatt_on_stream(BleGatt* gatt, const uint8_t* d, uint8_t len, bool indication) {
+    if(len < 5) return;
+    BleGattInfo* info = &gatt->info;
+    uint16_t handle = u16(&d[2]);
+    if(!info->notifying || handle != info->value_handle ||
+       (indication ? info->notify_mode != 2 : info->notify_mode != 1)) return;
+    uint8_t n = MIN(d[4], len - 5);
+    BleGattStreamEvent* e = &info->stream[info->stream_head];
+    e->tick = furi_get_tick();
+    e->handle = handle;
+    e->original_len = d[4];
+    e->len = MIN(n, BLE_GATT_STREAM_VALUE);
+    e->indication = indication;
+    memcpy(e->value, &d[5], e->len);
+    info->stream_head = (info->stream_head + 1) % BLE_GATT_STREAM_MAX;
+    if(info->stream_count < BLE_GATT_STREAM_MAX) info->stream_count++;
+    else info->stream_dropped++;
+}
+
 // d: ecode, then connection handle first for all att/gatt client events
 static BleEventAckStatus ble_gatt_on_vendor(BleGatt* gatt, const uint8_t* d, uint8_t len) {
     if(len < 4 || gatt->conn_handle == BLE_GATT_NO_HANDLE) return BleEventNotAck;
@@ -176,6 +206,14 @@ static BleEventAckStatus ble_gatt_on_vendor(BleGatt* gatt, const uint8_t* d, uin
 
     BleGattInfo* info = &gatt->info;
     switch(ecode) {
+    case ACI_INDICATION:
+        // Confirm on the app thread, outside the radio event callback.
+        gatt->confirm_pending = true;
+        ble_gatt_on_stream(gatt, d, len, true);
+        break;
+    case ACI_NOTIFICATION:
+        ble_gatt_on_stream(gatt, d, len, false);
+        break;
     case ACI_FIND_INFO_RESP:
         if(len >= 4) ble_gatt_on_descs(gatt, d, len);
         break;
@@ -203,7 +241,10 @@ static BleEventAckStatus ble_gatt_on_vendor(BleGatt* gatt, const uint8_t* d, uin
         break;
     case ACI_PROC_COMPLETE:
         if(info->state == BleGattStateBusy) info->state = BleGattStateReady;
-        if(len >= 3 && d[2]) info->error = d[2];
+        if(len >= 3 && d[2]) {
+            info->error = d[2];
+            info->error_source = BleGattErrorStack;
+        }
         if(gatt->reading_desc) {
             // no read response came, the error code above says why
             gatt->reading_desc = false;
@@ -215,21 +256,49 @@ static BleEventAckStatus ble_gatt_on_vendor(BleGatt* gatt, const uint8_t* d, uin
             gatt->reading_long = false;
             info->long_done = !info->truncated || info->value_overflow;
         }
+        if(info->write_pending) {
+            info->write_pending = false;
+            info->write_done = true;
+            info->write_confirmed = info->error == 0;
+        }
+        if(info->notify_pending) {
+            info->notify_pending = false;
+            if(info->error == 0) {
+                info->notify_mode = info->notify_requested;
+                info->notifying = info->notify_mode != 0;
+                if(info->notifying) {
+                    info->notify_started = furi_get_tick();
+                    info->notify_timed_out = false;
+                }
+            }
+        }
         break;
     case ACI_ERROR_RESP:
         // attribute not found just ends a discovery
-        if(len >= 6 && d[5] != ATT_ERR_ATTR_NOT_FOUND) info->error = d[5];
+        if(len >= 6 && d[5] != ATT_ERR_ATTR_NOT_FOUND) {
+            info->error = d[5];
+            info->error_source = BleGattErrorAtt;
+        }
         if(gatt->reading_desc) {
             gatt->reading_desc = false;
             info->desc_done = true;
         }
         if(gatt->reading_long) {
             // invalid offset: the value ended exactly at the read chunk, not an error
-            if(len >= 6 && d[5] == ATT_ERR_INVALID_OFFSET) info->error = 0;
+            if(len >= 6 && d[5] == ATT_ERR_INVALID_OFFSET) {
+                info->error = 0;
+                info->error_source = BleGattErrorNone;
+            }
             gatt->reading_long = false;
             info->long_done = true;
             info->truncated = false;
         }
+        if(info->write_pending) {
+            info->write_pending = false;
+            info->write_done = true;
+            info->write_confirmed = false;
+        }
+        info->notify_pending = false;
         break;
     default:
         break;
@@ -256,8 +325,13 @@ BleEventAckStatus ble_gatt_event_handler(void* event, void* context) {
             if(gatt->info.state != BleGattStateIdle) {
                 gatt->info.state = BleGattStateFailed;
                 gatt->info.error = d[3];
+                gatt->info.error_source = BleGattErrorHci;
             }
             gatt->reading_desc = false;
+            gatt->confirm_pending = false;
+            gatt->info.notifying = false;
+            gatt->info.notify_mode = 0;
+            gatt->info.notify_pending = false;
             status = BleEventAckFlowEnable;
         }
     } else if(pckt[1] == HCI_EVT_LE_META && len >= 1) {
